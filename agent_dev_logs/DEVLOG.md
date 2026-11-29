@@ -1,5 +1,5 @@
 # 📓 atrium-ocr-postprocess — agent_dev_logs/DEVLOG.md (timeline index)
-> _OCR/ALTO post-processing and line categorization; the successor of atrium-alto-postprocess since 2026-10-01 (#56 there; the open issues were transferred and renumbered). Open issues: #4 (fine-tuning the quality model, deferred past the pilot phase) and #10 (decision models on ambiguous lines, opened 2026-11-06; a sub-issue of atrium-project#83; parked during the pilot phase since 2026-11-11) and #14 (the ATR's docproc as the builder's input, opened 2026-11-16; waits for the open ATR's field list). This repository's part of doc-schema-v2 (atrium-project#84, opened 2026-11-12): `plans/doc-schema-v2.plan.md` — the record builder and scorer from 12 November. #9 (the scheduled-smoke failure of 11-04, scipy) closed 2026-11-04; #8 closed 2026-10-26, #2 2026-10-22, #5 2026-10-20, #1 2026-10-16, #3 2026-10-13 and #6 2026-10-07 (the pairs of #1, #2, #6 and #8 removed 2026-11-19; #3's stays, cited by `setup/config.txt` and a test; #5's, cited by `plans/4.plan.md`). **Starting set of the pilot phase: v1.15.3-beta** (`9ab887a`, 2026-11-04; immutable, with `images.json`; atrium-project#77); **v1.15.4-beta** (11-06, the Galaxy entry point) · **v2.0.0-beta** (2026-11-28, `6008e0c`: record 2.0, the docproc builder, atrium-project#84's decisions; immutable, with `images.json`). `test` = `master` = the tag. Hub workflows pinned to `ff0a8ea` (`v1`). Latest entry: 2026-11-28 (v2.0.0-beta released). The entries of 2026-10-15 to 10-25 sit before the September ones (not reordered). #3's parameter stages after 2026-10-09, up to `v1.11.0-beta`, are recorded in its digest and plan, not here. Entries before 2026-10-01 use atrium-alto-postprocess's issue numbers._
+> _OCR/ALTO post-processing and line categorization; the successor of atrium-alto-postprocess since 2026-10-01 (#56 there; the open issues were transferred and renumbered). Open issues: #4 (fine-tuning the quality model, deferred past the pilot phase) and #10 (decision models on ambiguous lines, opened 2026-11-06; a sub-issue of atrium-project#83; parked during the pilot phase since 2026-11-11) and #14 (the ATR's docproc as the builder's input, opened 2026-11-16; waits for the open ATR's field list). This repository's part of doc-schema-v2 (atrium-project#84, opened 2026-11-12): `plans/doc-schema-v2.plan.md` — the record builder and scorer from 12 November. #9 (the scheduled-smoke failure of 11-04, scipy) closed 2026-11-04; #8 closed 2026-10-26, #2 2026-10-22, #5 2026-10-20, #1 2026-10-16, #3 2026-10-13 and #6 2026-10-07 (the pairs of #1, #2, #6 and #8 removed 2026-11-19; #3's stays, cited by `setup/config.txt` and a test; #5's, cited by `plans/4.plan.md`). **Starting set of the pilot phase: v1.15.3-beta** (`9ab887a`, 2026-11-04; immutable, with `images.json`; atrium-project#77); **v1.15.4-beta** (11-06, the Galaxy entry point) · **v2.0.0-beta** (2026-11-28, `6008e0c`: record 2.0, the docproc builder, atrium-project#84's decisions; immutable, with `images.json`). `test` = `master` = the tag. Hub workflows pinned to `ff0a8ea` (`v1`). Latest entry: 2026-11-29 (#10: the DM command line re-based on record 2.0, not pushed). The entries of 2026-10-15 to 10-25 sit before the September ones (not reordered). #3's parameter stages after 2026-10-09, up to `v1.11.0-beta`, are recorded in its digest and plan, not here. Entries before 2026-10-01 use atrium-alto-postprocess's issue numbers._
 > _Per-issue detail: `digests/{id}.digest.md` · `plans/{id}.plan.md` · `issues/` exports (source of truth). Cross-repo/hub history lives in `ufal/atrium-project/agent_dev_logs/DEVLOG.md` (deduplicated out of this file)._
 
 ## 2026-03-13
@@ -2329,3 +2329,25 @@ Documentation only; no code, test or configuration change.
 * **Pushed (11-29):** #20 (`v2-beta-post` → `test`) and #21 (`agent-skill-v2-beta` → `agent-skill`), with the hub's
   atrium-project#96 (atrium-project#84); #21 got a follow-up commit for the deletions the first one missed and
   ocr-postprocess's 12 sample files. The `gh-pages` card is deployed. CI: checks green on the first commits.
+
+## 2026-11-29 — #10: the decision-model command line re-based on record 2.0 (atrium-project#83, parked)
+
+* **Asked (K4TEL):** adapt the DM issue and command line to record 2.0 and paradata 3.0, with better JSON schemas for
+  the answers; then align them with atrium-project#84's decisions (motyc, comment 7). Parked: nothing asked of ARÚP or
+  ARÚB, nothing run.
+* **Changed:**
+  * `decisions/question_set.schema.json`, `decisions/answers.schema.json` (new), two examples,
+    `tests/test_decision_schemas.py`; `line_quality.v2` and `line_category.v1` re-emitted, questions unchanged.
+  * `tools/decide_lines.py --records`: records 2.0 beside the batch CSVs; a record's lines scored again as the record
+    builder scored them (the service's FastText and perplexity model, `score_line`, the document passes for `pp_*`);
+    block units not asked; drift counted. Answers per set keyed by the record's `page` and `line`, the subject with
+    the original's file name and SHA-512 when the record has them; no run data. Fail-fast per document, `--resume`.
+  * Paradata: `config` only what shaped the answers (on `--records` the perplexity model, `model_name`; `served_on`
+    moved to the summary); every file by name and SHA-512; `parameters.selection`; `--sample-rate` a `sampled` note
+    in `limits`; the sampling hash is SHA-512.
+  * `docs/usage.md` and CONTRIBUTING's Unreleased row.
+* **Tests:** 79 DM tests (`tests/test_decide_lines_records.py` new, with a stand-in for the two model-derived
+  inputs); the suite (`-m "not slow" --cov`) 2393 passed, 15 skipped, coverage 79.0 % (floor 61); ruff 0.15.18 check
+  and format clean; the sets regenerate unchanged.
+* **Left as is:** `decision_client.py` (byte-identical); `categ` and `quality_score` rule-owned and frozen (D18).
+* **Not pushed;** no release. The files and the rewritten issue body delivered for review.

@@ -3,10 +3,15 @@
 tools/decide_lines.py — the ambiguity selector for decision models (#10; ufal/atrium-project#83)
 ================================================================================================
 
+Parked during the AMČR pilot: not part of the pipeline or the service.
+
 Which lines would a decision model be asked about? This tool answers that without any model. It
-reads ``DOC_LINE_CATEG`` CSVs, re-scores every line with the production scorer (the offline
-re-scorer's ``_rescore_row``, i.e. ``classify_TEXT.score_line``) inside ``text_util.rule_fire_capture()``,
-and tags the lines the rule cascade is least sure of:
+reads ``DOC_LINE_CATEG`` CSVs (``--input``) or records 2.0 (``--records``), scores every line again with
+the production scorer (``classify_TEXT.score_line``) inside ``text_util.rule_fire_capture()``, and tags
+the lines the rule cascade is least sure of. A CSV carries the model-derived inputs (FastText's label,
+the perplexity), so its rows are re-scored as the offline re-scorer does (``_rescore_row``); a record
+carries none of them, so its lines are scored as the record builder scored them, with the service's
+models, and the record's document passes are run again for their ``pp_*`` flags (``record_lines``):
 
 ====  =================================================================================================
 Tag   Population
@@ -22,10 +27,12 @@ S5    a document pass changed the line (``pp_dedup``, ``pp_surrounded_trash``, `
       ``pp_page_context``)
 ====  =================================================================================================
 
-"Stored" is the category in the CSV, the pipeline's final answer. The per-line verdict is the
-re-score's, before any document pass. A line whose per-line verdict differs from its stored
-category with no document pass to explain it is counted as ``drift``: the CSV was written by other
-code or constants than the ones this checkout runs.
+"Stored" is the category in the CSV or the record, the pipeline's final answer. The per-line verdict
+is the re-score's, before any document pass. A line whose category after the passes differs from the
+stored one is counted as ``drift``: the input was written by other code, constants or model numbers
+than the ones this run uses. A record's line is keyed by its ``page`` and ``line``; a CSV's by
+``file``, ``page_num`` and ``line_num``, which the batch path's records carry as the same key. A block
+scored as one unit (``unit: "block"``) is not a line and is not asked.
 
 With ``--gold`` (``tools/gold/sidecars/issue30_gold_2067.csv``) only the gold lines are read, and each
 tag reports how the stored category compares with ``gold_categ``. That is the room a decision model
@@ -63,19 +70,32 @@ atrium-page-classification (its B4 orientation and B3 elements); the two symptom
 pattern in the text and assert nothing about the page (ufal/atrium-project#83, "Form and content").
 
 A line tagged S1–S5 is also asked ``decisions/line_category.v1.json``, the category choice
-(``Clear``, ``Noisy``, ``Trash``, ``Non-text``), in the same request. Answers go to a sidecar only::
+(``Clear``, ``Noisy``, ``Trash``, ``Non-text``), in the same request. Both sets follow
+``decisions/question_set.schema.json``. The answers go to files of their own, one line per document
+and set (``decisions/answers.schema.json``: the document by ``doc_id``, its lines by ``page`` and
+``line``, the model's probabilities, no run data)::
 
-    <out-dir>/DOC_LINE_DECIDE.csv          one row per line asked: key, tags, categories, rule view,
-                                           the model's probabilities, scores, status, latency, digest
-    <out-dir>/DOC_LINE_DECIDE.summary.json agreement with the rule view per factor (not gold), the
-                                           quality score against gold_categ beside the rules' raw
-                                           score, the category's fixed and broken lines per tag
+    <out-dir>/line_quality.v2.line.answers.jsonl   every line asked
+    <out-dir>/line_category.v1.line.answers.jsonl  the lines tagged S1–S5
+    <out-dir>/DOC_LINE_DECIDE.csv                  the evaluation view: key, tags, categories, rule view,
+                                                   the model's probabilities, scores, text
+    <out-dir>/DOC_LINE_DECIDE.summary.json         agreement with the rule view per factor (not gold),
+                                                   the quality score against gold_categ beside the rules'
+                                                   raw score, the category's fixed and broken lines per
+                                                   tag, and this run's requests (statuses, latency)
+
+A document whose requests do not all succeed gets no answers; the run goes on and exits 1, and
+``--resume`` asks only the documents still missing. The paradata (atrium-project#84 decisions 1, 2 and 4)
+name every file read and written by name and SHA-512, keep only what shaped the answers in ``config`` (on
+``--records`` the perplexity model too; where the model was served is in the summary), the sets and the
+selection rule in ``parameters`` and the ``--sample-rate`` draw in ``limits``::
 
     python3 tools/decide_lines.py --write-question-sets
     python3 tools/decide_lines.py --input data_samples/DOC_LINE_CATEG --out-dir /tmp/decide \\
         --decide --model clef-oQ8e --served-on ufal-endpoint      # URL from $DECISION_MODEL_URL
+    python3 tools/decide_lines.py --records data_samples/RECORD --out-dir /tmp/decide --decide --model clef-oQ8e
 
-``categ``, the record and every other output stay untouched. Which archive text may go to which
+``categ``, ``quality_score``, the record and every other output stay untouched. Which archive text may go to which
 server is settled on ufal/atrium-project#83; the three sample documents are public.
 """
 
@@ -92,8 +112,9 @@ import sys
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
@@ -124,6 +145,14 @@ LATE_GATE_RULES = (
 )
 PP_COLUMNS = ("pp_dedup", "pp_surrounded_trash", "pp_inverted_run", "pp_page_context")
 CZECH_OR_SLOVAK = frozenset({"ces", "slk"})
+
+SET_FORMAT = "atrium-decision-set/1"
+ANSWERS_FORMAT = "atrium-decisions/1"
+VIEW = "line"
+#: The question sets and their versions (``decisions/<name>.v<N>.json``).
+SET_VERSIONS: Dict[str, int] = {"line_quality": 2, "line_category": 1}
+#: What a request adds to the state: the line, its neighbours on the page, FastText's raw label.
+LINE_INPUTS = ("line_text", "context_lines", "detected_language")
 
 SELECT_COLUMNS = [
     "file",
@@ -251,6 +280,7 @@ def _new_counts() -> Dict[str, Any]:
         "per_tag_stored": {tag: Counter() for tag in TAGS},
         "tag_count": Counter(),
         "pairs": Counter(),
+        "block_units": 0,
         "gold_lines": 0,
         "gold_per_tag": {tag: Counter() for tag in TAGS},
         "gold_untagged": Counter(),
@@ -285,6 +315,231 @@ def scored_lines(
             yield line
 
 
+# ── record 2.0 input ──────────────────────────────────────────────────────────────────────────
+
+#: The model-derived inputs of a line, as the record builder gets them: FastText's raw label and
+#: score and the language model's perplexity, for each cleaned line given.
+ModelInputs = Callable[[Sequence[str]], List[Tuple[str, float, float]]]
+
+
+def service_model_inputs(texts: Sequence[str]) -> List[Tuple[str, float, float]]:
+    """The service's own models (``service.text_inference.text_manager``), loaded once: FastText on
+    the lower-cased line and the perplexity model in ``PPL_BATCH_LINES`` batches, as
+    ``TextModelManager._classify_lines`` scores a record's lines (``POST /score_record``)."""
+    import tool_limits  # noqa: PLC0415
+    from service.text_inference import text_manager  # noqa: PLC0415 — torch, transformers, fasttext
+
+    text_manager.load_models(layout=False)
+    texts = list(texts)
+    batch = tool_limits.PPL_BATCH_LINES.get()
+    ppls: List[float] = []
+    for start in range(0, len(texts), batch):
+        ppls.extend(
+            _tu.calculate_perplexity_batch(
+                texts[start : start + batch], text_manager.ppl_model, text_manager.ppl_tokenizer, text_manager.device
+            )
+        )
+    out = []
+    for text, ppl in zip(texts, ppls, strict=True):
+        labels, scores = text_manager.ft_model.predict([text.lower()], k=1)
+        out.append((labels[0][0].replace("__label__", ""), float(scores[0][0]), float(ppl)))
+    return out
+
+
+def _fast_track(doc_id: str, page: str, line: int, clean: str, original: str, categ: str) -> Dict[str, Any]:
+    """The batch's row for a line the pre-filter settled (``Empty``, ``Non-text``), as a dict."""
+    return dict(
+        zip(_lc.CSV_HEADER, _lc._fast_track_row(doc_id, page, line, clean, original, "", "", categ), strict=True)
+    )
+
+
+def record_passes(entries: Sequence[Mapping[str, Any]], pages: Sequence[str]) -> List[Dict[str, Any]]:
+    """The record builder's document passes (``record_scoring.document_passes``) over one record's
+    scored lines, keeping what that function drops: per line, the category after the passes and the
+    ``pp_*`` flags that say which pass changed it. The same frame, the same two functions."""
+    if not entries:
+        return []
+    import pandas as pd  # noqa: PLC0415
+
+    order = {page: number for number, page in enumerate(dict.fromkeys(pages), start=1)}
+    frame = pd.DataFrame(
+        [
+            {
+                "entry": index,
+                "page_num": order[page],
+                "line_num": index + 1,
+                "text": str(entry.get("text") or ""),
+                "categ": entry.get("category"),
+                "quality_score": float(entry.get("quality_score") or 0.0),
+                "lang_score": float(entry.get("lang_score") or 0.0),
+                "original_lang": str(entry.get("original_lang") or ""),
+                "perplex": float(entry.get("perplexity") or 0.0),
+                "word_weird": float(entry.get("word_weird") or 0.0),
+                "rot_ratio": _tu.compute_rotatable_ratio(str(entry.get("text") or "")),
+            }
+            for index, (entry, page) in enumerate(zip(entries, pages, strict=True))
+        ]
+    )
+    frame = _lc.apply_document_postprocessing(_lc.apply_page_perplexity_blend(frame))
+    out: List[Dict[str, Any]] = [{} for _ in entries]
+    for _, row in frame.iterrows():
+        out[int(row["entry"])] = {"categ": row["categ"], **{col: bool(row.get(col, False)) for col in PP_COLUMNS}}
+    return out
+
+
+def record_lines(
+    record: Mapping[str, Any],
+    model_inputs: ModelInputs,
+    expected_langs,
+    known_bases,
+    gold: Optional[Mapping[Tuple[str, int, int], str]] = None,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """A record 2.0's lines as the batch's ``DOC_LINE_CATEG`` rows and the lines ``scored_lines``
+    yields, so one selector serves both inputs.
+
+    Every line with text is scored, in record order, as the record builder scored it
+    (``record_scoring.select_lines``, block units included): the pre-filter, the model-derived inputs
+    from *model_inputs*, ``classify_TEXT.score_line`` inside ``text_util.rule_fire_capture()`` (the
+    fired rules, the score before its clamp), then the record's document passes. A row's ``categ`` is
+    the record's (what the pipeline stored), its ``pp_*`` flags the passes'; ``rescored`` is the
+    per-line verdict. A line whose passes give another category than the record's is drift: the
+    record was built by other code, constants or model numbers. ``unit`` marks a block scored as one
+    unit, which is not a line. With *gold*, only the gold lines are yielded."""
+    from record_scoring import select_lines  # noqa: PLC0415
+
+    doc_id = str(record.get("doc_id") or "")
+    stored = {(str(r.get("page")), r.get("line")): r for r in record.get("lines") or [] if isinstance(r, dict)}
+    selection = select_lines(dict(record))
+    keys = [(page, line, text) for page, rows in selection.by_page.items() for line, text in rows]
+    prepared = [_tu.pre_filter_line(text) for _, _, text in keys]
+    asked = [clean for category, clean in prepared if category == "Process"]
+    inputs = iter(model_inputs(asked) if asked else [])
+    rows: List[Dict[str, Any]] = []
+    scored: List[Dict[str, Any]] = []
+    entries: List[Dict[str, Any]] = []
+    with capture_raw_quality() as raw:
+        for (page, line, text), (category, clean) in zip(keys, prepared, strict=True):
+            if category != "Process":
+                row = _fast_track(doc_id, page, line, clean, text, category)
+                scored.append({"rescored": None, "fired": frozenset(), "raw_qs": None, "reason": None})
+                entries.append(
+                    {
+                        "text": clean,
+                        "category": category,
+                        "quality_score": 0.0,
+                        "lang_score": 0.0,
+                        "original_lang": "N/A",
+                        "perplexity": 0.0,
+                        "word_weird": 0.0,
+                    }
+                )
+            else:
+                lang, lang_score, ppl = next(inputs)
+                raw["qs"], raw["reason"] = None, None
+                with _tu.rule_fire_capture() as fired:
+                    sig = _lc.score_line(
+                        text_content=clean,
+                        original_text=text,
+                        original_lang=lang,
+                        original_lang_score=lang_score,
+                        perplexity=ppl,
+                        known_lang_bases=known_bases,
+                        expected_langs=expected_langs,
+                    )
+                row = _lc.row_from_signals(
+                    sig,
+                    file_id=doc_id,
+                    page_id=page,
+                    line_num=line,
+                    text_content=clean,
+                    original_text=text,
+                    split_ws="",
+                    split_we="",
+                    original_lang=lang,
+                    original_lang_score=lang_score,
+                )
+                scored.append(
+                    {"rescored": dict(row), "fired": frozenset(fired), "raw_qs": raw["qs"], "reason": raw["reason"]}
+                )
+                entries.append(
+                    {
+                        "text": clean,
+                        "category": sig["categ"],
+                        "quality_score": round(sig["quality_score"], 4),
+                        "lang_score": round(sig["lang_score"], 4),
+                        "original_lang": lang,
+                        "perplexity": round(sig["perplex"], 2),
+                        "word_weird": round(sig["word_weird"], 4),
+                    }
+                )
+            rows.append(row)
+    passed = record_passes(entries, [page for page, _, _ in keys])
+    lines: List[Dict[str, Any]] = []
+    for index, ((page, line, _text), row, after, extra) in enumerate(zip(keys, rows, passed, scored, strict=True)):
+        record_row = stored.get((page, line)) or {}
+        row.update({col: after[col] for col in PP_COLUMNS})
+        row["categ"] = record_row.get("categ", after["categ"])
+        key = (doc_id, int(_float(page)), int(line))
+        gold_categ = gold.get(key) if gold is not None else None
+        if gold is not None and gold_categ is None:
+            continue
+        lines.append(
+            {
+                "index": index,
+                "row": row,
+                "gold_categ": gold_categ,
+                "unit": record_row.get("unit"),
+                "drift": after["categ"] != row["categ"],
+                **extra,
+            }
+        )
+    return rows, lines
+
+
+def read_record(path: Path) -> Dict[str, Any]:
+    """A record 2.0 (``atrium_document.validate_document``); a 1.x record is refused, not migrated."""
+    from atrium_document import validate_document  # noqa: PLC0415
+
+    record = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not str(record.get("schema_version", "")).startswith("2."):
+        raise ValueError(f"{path.name}: record schema {record.get('schema_version')!r}, not 2.x")
+    validate_document(record)
+    return record
+
+
+def document_lines(
+    path: Path,
+    expected_langs,
+    known_bases,
+    gold: Optional[Mapping[Tuple[str, int, int], str]] = None,
+    model_inputs: Optional[ModelInputs] = None,
+) -> Tuple[Dict[str, str], List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """``(subject, rows, lines)`` of one input: a ``DOC_LINE_CATEG`` CSV (its rows re-scored) or a
+    record 2.0 (its lines scored with *model_inputs*). The subject is the document as its record
+    names it: ``doc_id``, and the original by file name and SHA-512 when the record carries both
+    (atrium-project#84 decision 2: the file's name next to its hash)."""
+    if path.suffix.lower() == ".json":
+        record = read_record(path)
+        rows, lines = record_lines(record, model_inputs or service_model_inputs, expected_langs, known_bases, gold)
+        subject = {"doc_id": str(record["doc_id"])}
+        source = record.get("source") or {}
+        if source.get("sha512") and source.get("filename"):
+            subject["source_filename"] = str(source["filename"])
+            subject["source_sha512"] = str(source["sha512"])
+        return subject, rows, lines
+    with path.open(newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    subject = {"doc_id": str(rows[0].get("file") or path.stem) if rows else path.stem}
+    lines = list(scored_lines(rows, expected_langs, known_bases, gold))
+    for line in lines:
+        rescored = line["rescored"]
+        stored = line["row"]
+        pp = any(_flag(stored.get(col)) for col in PP_COLUMNS)
+        line["drift"] = rescored is not None and rescored.get("categ") != stored.get("categ") and not pp
+        line["unit"] = None
+    return subject, rows, lines
+
+
 def process_document(
     path: Path,
     expected_langs,
@@ -292,24 +547,27 @@ def process_document(
     gold: Optional[Mapping[Tuple[str, int, int], str]] = None,
     margin: float = 0.05,
     foreign_min: float = 0.85,
+    model_inputs: Optional[ModelInputs] = None,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
-    """Tag every line of one ``DOC_LINE_CATEG`` CSV; returns (selected rows, counts)."""
+    """Tag every line of one input (a ``DOC_LINE_CATEG`` CSV or a record 2.0); returns (selected rows, counts)."""
     counts = _new_counts()
     selected: List[Dict[str, Any]] = []
-    with path.open(newline="", encoding="utf-8") as handle:
-        rows = list(csv.DictReader(handle))
+    _subject, _rows, lines = document_lines(path, expected_langs, known_bases, gold, model_inputs)
     counts["documents"] = 1
-    for line in scored_lines(rows, expected_langs, known_bases, gold):
+    for line in lines:
         row, rescored, fired, gold_categ = line["row"], line["rescored"], line["fired"], line["gold_categ"]
         raw = {"qs": line["raw_qs"], "reason": line["reason"]}
         counts["lines"] += 1
         if rescored is None:
             counts["fast_track"] += 1
             continue
+        if line.get("unit"):
+            counts["block_units"] += 1
+            continue
         counts["scored"] += 1
         tags = tag_line(row, rescored, fired, raw["qs"], margin, foreign_min)
         pp = [col for col in PP_COLUMNS if _flag(row.get(col))]
-        if rescored.get("categ") != row.get("categ") and not pp:
+        if line.get("drift"):
             counts["drift"] += 1
         if gold_categ is not None:
             counts["gold_lines"] += 1
@@ -386,15 +644,23 @@ def _work(path: str) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     w = _WORKER
     with _tu.override_constants(w["constants"]):
         return process_document(
-            Path(path), w["expected_langs"], w["known_bases"], w["gold"], w["margin"], w["foreign_min"]
+            Path(path),
+            w["expected_langs"],
+            w["known_bases"],
+            w["gold"],
+            w["margin"],
+            w["foreign_min"],
+            w.get("model_inputs"),
         )
 
 
-def input_files(path: Path, recursive: bool = False) -> List[Path]:
-    """*path* itself if it is a file, else the ``*.csv`` under it (with *recursive*, in subfolders too), sorted."""
+def input_files(path: Path, recursive: bool = False, records: bool = False) -> List[Path]:
+    """*path* itself if it is a file, else the ``*.csv`` (with *records*, the ``*.json``) under it (with
+    *recursive*, in subfolders too), sorted."""
     if path.is_file():
         return [path]
-    return sorted(path.rglob("*.csv") if recursive else path.glob("*.csv"))
+    pattern = "*.json" if records else "*.csv"
+    return sorted(path.rglob(pattern) if recursive else path.glob(pattern))
 
 
 def run(
@@ -406,14 +672,17 @@ def run(
     margin: float = 0.05,
     foreign_min: float = 0.85,
     progress: bool = False,
+    model_inputs: Optional[ModelInputs] = None,
 ) -> Dict[str, Any]:
-    """Tag the lines of *inputs*; write the selection CSV and the counts JSON; return the counts."""
+    """Tag the lines of *inputs*; write the selection CSV and the counts JSON; return the counts. An
+    input that cannot be read (a record that is not 2.0) is reported in ``failed``."""
     out_dir.mkdir(parents=True, exist_ok=True)
     total = _new_counts()
+    failed: List[Tuple[str, str]] = []
     gold_docs = None
     if gold_path:
         gold_docs = {key[0] for key in read_gold(gold_path)}
-        inputs = [p for p in inputs if p.stem in gold_docs]
+        inputs = [p for p in inputs if p.stem.split(".")[0] in gold_docs]
     args = (str(config_path), str(gold_path) if gold_path else None, margin, foreign_min)
     select_path = out_dir / "DOC_LINE_DECIDE_SELECT.csv"
     with select_path.open("w", newline="", encoding="utf-8") as handle:
@@ -429,29 +698,35 @@ def run(
                         print(f"{index}/{len(inputs)} documents", file=sys.stderr)
         else:
             _init_worker(*args)
+            _WORKER["model_inputs"] = model_inputs
             for index, path in enumerate(inputs, start=1):
-                selected, counts = _work(str(path))
+                try:
+                    selected, counts = _work(str(path))
+                except (ValueError, KeyError) as exc:  # a record that is not 2.0, or does not validate
+                    failed.append((path.name, f"input: {exc}"))
+                    continue
                 writer.writerows(selected)
                 _merge(total, counts)
                 if progress and index % 100 == 0:
                     print(f"{index}/{len(inputs)} documents", file=sys.stderr)
     report = _report(total, inputs, config_path, gold_path, margin, foreign_min)
+    report["failed"] = failed
     (out_dir / "decide_lines_counts.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
     return report
 
 
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def _sha512(path: Path) -> str:
+    return hashlib.sha512(Path(path).read_bytes()).hexdigest()
 
 
 def _report(total, inputs, config_path, gold_path, margin, foreign_min) -> Dict[str, Any]:
     scored = total["scored"] or 1
     report: Dict[str, Any] = {
         "tool": "tools/decide_lines.py",
-        "inputs": {"files": len(inputs), "first": str(inputs[0]) if inputs else None},
-        "config": {"path": str(config_path), "sha256": _sha256(config_path)},
+        "inputs": {"files": len(inputs)},
+        "config": {"name": Path(config_path).name, "sha512": _sha512(config_path)},
         "parameters": {
             "margin": margin,
             "foreign_min": foreign_min,
@@ -464,6 +739,7 @@ def _report(total, inputs, config_path, gold_path, margin, foreign_min) -> Dict[
         "fast_track": total["fast_track"],
         "scored": total["scored"],
         "drift": total["drift"],
+        "block_units": total["block_units"],
         "tagged": total["tagged"],
         "tagged_share": round(total["tagged"] / scored, 4),
         "per_tag": {tag: total["per_tag"].get(tag, 0) for tag in TAGS},
@@ -473,7 +749,11 @@ def _report(total, inputs, config_path, gold_path, margin, foreign_min) -> Dict[
         "pairs": dict(total["pairs"]),
     }
     if gold_path:
-        gold: Dict[str, Any] = {"sidecar": str(gold_path), "sha256": _sha256(gold_path), "lines": total["gold_lines"]}
+        gold: Dict[str, Any] = {
+            "name": Path(gold_path).name,
+            "sha512": _sha512(gold_path),
+            "lines": total["gold_lines"],
+        }
         for tag in TAGS:
             cells = total["gold_per_tag"][tag]
             n = sum(cells.values())
@@ -496,8 +776,10 @@ def _report(total, inputs, config_path, gold_path, margin, foreign_min) -> Dict[
 
 QUESTION_DIR = _ROOT / "decisions"
 QUALITY_SET_FILE = QUESTION_DIR / "line_quality.v2.json"
-QUALITY_VERSION = 2
+QUALITY_VERSION = SET_VERSIONS["line_quality"]
 CATEGORY_SET_FILE = QUESTION_DIR / "line_category.v1.json"
+SET_FILES = {"line_quality": QUALITY_SET_FILE, "line_category": CATEGORY_SET_FILE}
+GENERATED_BY = "tools/decide_lines.py --write-question-sets"
 
 #: What the state says about every line. The rules' signals are never sent: the model judges the text.
 LINE_TASK = (
@@ -583,31 +865,77 @@ def line_questions(tagged: bool) -> Dict[str, Dict[str, Any]]:
     return dc.questions({**quality_questions(), **category_questions()}) if tagged else quality_questions()
 
 
+def canonical_sha512(value: Any) -> str:
+    """SHA-512 of the canonical JSON of *value*: sorted keys, no spaces, UTF-8."""
+    text = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha512(text.encode("utf-8")).hexdigest()
+
+
+def line_view(questions: Mapping[str, Any]) -> Dict[str, Any]:
+    """The one view of a line set: one line of text with its context, the fixed state, the questions
+    as sent, and the digest of that request shape."""
+    state = {"task": LINE_TASK}
+    return {
+        "level": "line",
+        "modality": "text",
+        "inputs": list(LINE_INPUTS),
+        "state": state,
+        "questions": dict(questions),
+        "digest": canonical_sha512({"state": state, "questions": questions}),
+    }
+
+
 def question_sets() -> Dict[Path, Dict[str, Any]]:
-    """The committed question-set files, as they should read."""
-    common = {"generated_by": "tools/decide_lines.py --write-question-sets", "state": {"task": LINE_TASK}}
+    """The committed question-set files, as they should read (``decisions/question_set.schema.json``)."""
+    import atrium_vocab  # noqa: PLC0415
+
     quality, category = quality_questions(), category_questions()
+
+    def header(name: str) -> Dict[str, Any]:
+        return {
+            "format": SET_FORMAT,
+            "name": name,
+            "version": SET_VERSIONS[name],
+            "status": "draft",
+            "generated_by": GENERATED_BY,
+            "aspect": "text_quality",
+        }
+
     return {
         QUALITY_SET_FILE: {
-            "name": "line_quality",
-            "version": QUALITY_VERSION,
-            **common,
+            **header("line_quality"),
+            "sources": [
+                {
+                    "name": "categorization rules",
+                    "path": "docs/reference/categorization_rules.md",
+                    "description": (
+                        "the factors mirror the rule detectors (#10 plan, Phase B; v2 2026-11-09, the page-level "
+                        "factors reworded as text symptoms)"
+                    ),
+                }
+            ],
+            "views": {VIEW: line_view(quality)},
             "scope": QUALITY_SCOPE,
-            "source": "#10 plan, Phase B (2026-11-08; v2 2026-11-09, the page-level factors reworded as text "
-            "symptoms): the factors mirror the rule detectors of docs/reference/categorization_rules.md",
-            "questions": quality,
             "degradation_factors": list(FACTORS),
             "context": list(CONTEXT),
             "rule_view": {f: {"rules": list(r), "columns": list(c)} for f, (r, c) in RULE_VIEW.items()},
-            "schema_digest": dc.schema_digest(quality),
         },
         CATEGORY_SET_FILE: {
-            "name": "line_category",
-            "version": 1,
-            **common,
-            "source": "categories and definitions: atrium_vocab.CONCEPTS['line-category']; asked on S1–S5 lines",
-            "questions": category,
-            "schema_digest": dc.schema_digest(category),
+            **header("line_category"),
+            "sources": [
+                {
+                    "name": "line-category",
+                    "uri": atrium_vocab.scheme_uri("line-category"),
+                    "path": "atrium_vocab.py",
+                    "description": "the categories and their English definitions; asked of the lines tagged S1–S5",
+                }
+            ],
+            "options": {
+                "line_category": {
+                    name: {"uri": atrium_vocab.concept_uri("line-category", name)} for name in ASKED_CATEGORIES
+                }
+            },
+            "views": {VIEW: line_view(category)},
         },
     }
 
@@ -681,18 +1009,30 @@ def line_state(rows: Sequence[Mapping[str, Any]], index: int, rescored: Mapping[
 def _sampled(key: Tuple[str, int, int], rate: Optional[float], seed: int) -> bool:
     if rate is None or rate >= 1:
         return True
-    digest = hashlib.sha256(f"{seed}:{key[0]}:{key[1]}:{key[2]}".encode()).digest()
+    digest = hashlib.sha512(f"{seed}:{key[0]}:{key[1]}:{key[2]}".encode()).digest()
     return int.from_bytes(digest[:8], "big") / 2**64 < rate
 
 
+#: The evaluation view of a run, ``DOC_LINE_DECIDE.csv``: per line asked, the key, the tags, the
+#: stored, per-line and gold categories, the rules' view, the model's answers and the text. Nothing
+#: about the requests: their statuses and latency are counted in the summary only.
 DECIDE_COLUMNS = (
     ["file", "page_num", "line_num", "tags", "categ", "line_categ", "gold_categ", "raw_quality_score"]
     + [f"R_{q}" for q in (*FACTORS, *CONTEXT)]
     + [f"P_{q}" for q in (*FACTORS, *CONTEXT)]
     + ["E_quality", "quality", "damage_index", "category"]
     + [f"P_{c}" for c in ASKED_CATEGORIES]
-    + ["confidence", "lane", "status", "error", "latency_ms", "input_tokens", "attempts", "schema_digest", "text"]
+    + ["confidence", "lane", "text"]
 )
+
+
+def answer_json(answer: "dc.Answer") -> Dict[str, Any]:
+    """One answer as ``decisions/answers.schema.json`` keeps it: the probabilities and what they give."""
+    if answer.type == "choice":
+        return {"choice": answer.choice, "probabilities": dict(answer.probabilities)}
+    if answer.type == "score":
+        return {"score": round(float(answer.score), 4), "probabilities": dict(answer.probabilities)}
+    return {"p_true": answer.p_true}
 
 
 def decide_line(
@@ -703,9 +1043,16 @@ def decide_line(
     foreign_min: float = 0.85,
     accept_at: Optional[float] = None,
     review_below: Optional[float] = None,
-) -> Dict[str, Any]:
-    """One sidecar row. Never raises for a server problem: the row carries the status."""
+) -> Tuple["dc.Decision", Optional[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
+    """Ask about one line: ``(decision, table row, answers per set)``; the row and the answers are
+    empty unless the request succeeded. Never raises for a server problem."""
     row, rescored = line["row"], line["rescored"]
+    d = client.decide(line_state(rows, line["index"], rescored), line_questions(bool(tags)))
+    if not d.ok:
+        return d, None, {}
+    answers = {"line_quality": {qid: answer_json(d.answers[qid]) for qid in quality_questions()}}
+    if tags:
+        answers["line_category"] = {"line_category": answer_json(d.answers["line_category"])}
     out: Dict[str, Any] = {
         "file": row.get("file"),
         "page_num": row.get("page_num"),
@@ -718,18 +1065,12 @@ def decide_line(
         "text": rescored.get("text", row.get("text")),
     }
     out.update({f"R_{q}": v for q, v in rule_view({**row, **rescored}, line["fired"], foreign_min).items()})
-    d = client.decide(line_state(rows, line["index"], rescored), line_questions(bool(tags)))
-    p_factors: Dict[str, float] = {}
-    for qid in (*FACTORS, *CONTEXT):
-        answer = d.answers.get(qid)
-        if answer is not None and answer.p_true is not None:
-            p_factors[qid] = answer.p_true
-        out[f"P_{qid}"] = p_factors.get(qid, "")
-    quality = d.answers.get("quality")
-    out["E_quality"] = quality.score if quality is not None and quality.score is not None else ""
-    out["quality"] = round(float(out["E_quality"]) / QUALITY_MAX, 4) if out["E_quality"] != "" else ""
-    factor_ps = [p_factors[f] for f in FACTORS if f in p_factors]
-    out["damage_index"] = round(statistics.fmean(factor_ps), 4) if len(factor_ps) == len(FACTORS) else ""
+    p_factors = {qid: d.answers[qid].p_true for qid in (*FACTORS, *CONTEXT)}
+    out.update({f"P_{qid}": p for qid, p in p_factors.items()})
+    quality = d.answers["quality"]
+    out["E_quality"] = quality.score
+    out["quality"] = round(float(quality.score) / QUALITY_MAX, 4)
+    out["damage_index"] = round(statistics.fmean(p_factors[f] for f in FACTORS), 4)
     category = d.answers.get("line_category")
     out["category"] = category.choice if category else ""
     for name in ASKED_CATEGORIES:
@@ -740,17 +1081,20 @@ def decide_line(
         if category and accept_at is not None and review_below is not None
         else ""
     )
-    out.update(
-        {
-            "status": d.status,
-            "error": d.error or "",
-            "latency_ms": d.latency_ms if d.latency_ms is not None else "",
-            "input_tokens": d.input_tokens if d.input_tokens is not None else "",
-            "attempts": d.attempts,
-            "schema_digest": d.schema_digest,
-        }
-    )
-    return out
+    return d, out, answers
+
+
+@dataclass
+class DocumentOutcome:
+    """One document's decision run: its subject, the table rows and the answers rows per set (empty
+    when it failed), the requests sent, the counts, and why it failed."""
+
+    subject: Dict[str, str]
+    table: List[Dict[str, Any]] = field(default_factory=list)
+    answers: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
+    decisions: List["dc.Decision"] = field(default_factory=list)
+    counts: Counter = field(default_factory=Counter)
+    failure: Optional[str] = None
 
 
 def decide_document(
@@ -766,29 +1110,62 @@ def decide_document(
     foreign_min: float = 0.85,
     accept_at: Optional[float] = None,
     review_below: Optional[float] = None,
-    done: Optional[set] = None,
-) -> Tuple[List[Dict[str, Any]], Counter]:
-    """Ask the model about the selected lines of one ``DOC_LINE_CATEG`` CSV; returns (rows, counts)."""
-    with path.open(newline="", encoding="utf-8") as handle:
-        rows = list(csv.DictReader(handle))
-    counts: Counter = Counter()
-    out: List[Dict[str, Any]] = []
-    for line in scored_lines(rows, expected_langs, known_bases, gold):
+    model_inputs: Optional[ModelInputs] = None,
+) -> DocumentOutcome:
+    """Ask the model about the selected lines of one input (a ``DOC_LINE_CATEG`` CSV or a record
+    2.0). A request that fails drops the document's answers whole."""
+    subject, rows, lines = document_lines(path, expected_langs, known_bases, gold, model_inputs)
+    outcome = DocumentOutcome(subject=subject)
+    counts = outcome.counts
+    for line in lines:
         counts["lines"] += 1
         if line["rescored"] is None:
             counts["fast_track_skipped"] += 1
             continue
+        if line.get("unit"):
+            counts["block_units_skipped"] += 1
+            continue
+        counts["drift"] += int(bool(line.get("drift")))
         key = _gold_key(line["row"])
         tags = tag_line(line["row"], line["rescored"], line["fired"], line["raw_qs"], margin, foreign_min)
-        if (tags_only and not tags) or not _sampled(key, sample_rate, seed):
+        if tags_only and not tags:
             counts["not_selected"] += 1
             continue
-        if done is not None and key in done:
-            counts["resumed"] += 1
+        if not _sampled(key, sample_rate, seed):
+            counts["not_selected"] += 1
+            counts["not_sampled"] += 1  # the paradata's `limits` note (sampled)
             continue
-        out.append(decide_line(client, rows, line, tags, foreign_min, accept_at, review_below))
+        d, row, answers = decide_line(client, rows, line, tags, foreign_min, accept_at, review_below)
+        outcome.decisions.append(d)
+        if row is None:
+            outcome.failure = f"line {key[1]}:{key[2]}: {d.status}: {d.error or 'no answer'}"
+            outcome.table, outcome.answers = [], {}
+            return outcome
         counts["asked"] += 1
-    return out, counts
+        outcome.table.append(row)
+        base = {"page": str(line["row"].get("page_num")), "line": int(_float(line["row"].get("line_num")))}
+        for name, items in answers.items():
+            entry = dict(base)
+            if tags:
+                entry["selected_by"] = list(tags)
+            entry["answers"] = items
+            outcome.answers.setdefault(name, []).append(entry)
+    return outcome
+
+
+def answers_path(out_dir: Path, name: str) -> Path:
+    """Where a run writes the answers to set *name*: ``<name>.v<N>.line.answers.jsonl``."""
+    return Path(out_dir) / f"{name}.v{SET_VERSIONS[name]}.{VIEW}.answers.jsonl"
+
+
+def answers_document(subject: Mapping[str, str], name: str, rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """One document's answers to set *name* (``decisions/answers.schema.json``)."""
+    return {
+        "format": ANSWERS_FORMAT,
+        "subject": dict(subject),
+        "set": {"name": name, "version": SET_VERSIONS[name], "view": VIEW},
+        "lines": [dict(row) for row in rows],
+    }
 
 
 # ── the decision summary ──────────────────────────────────────────────────────────────────────
@@ -855,17 +1232,10 @@ GOLD_ORDER = {"Trash": 0, "Noisy": 1, "Clear": 2}
 
 
 def summarise_decisions(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
-    """The figures of one sidecar: operations, the factors against the rule view, the quality score
-    against gold beside the rules' raw score, and the category's fixed and broken lines per tag."""
-    ok = [r for r in rows if r.get("status") == "ok"]
-    latencies = sorted(float(r["latency_ms"]) for r in ok if _num(r.get("latency_ms")) is not None)
-    out: Dict[str, Any] = {
-        "lines": len(rows),
-        "statuses": dict(Counter(str(r.get("status")) for r in rows)),
-        "latency_ms_p50": latencies[len(latencies) // 2] if latencies else None,
-        "latency_ms_p95": latencies[min(len(latencies) - 1, int(0.95 * len(latencies)))] if latencies else None,
-        "factors": {},
-    }
+    """The figures of one table: the factors against the rule view, the quality score against gold
+    beside the rules' raw score, and the category's fixed and broken lines per tag."""
+    ok = list(rows)  # every row of the table is a line the model answered
+    out: Dict[str, Any] = {"lines": len(rows), "factors": {}}
     for qid in (*FACTORS, *CONTEXT):
         values = [(float(r[f"P_{qid}"]), str(r.get(f"R_{qid}", ""))) for r in ok if _num(r.get(f"P_{qid}")) is not None]
         entry: Dict[str, Any] = {
@@ -950,11 +1320,28 @@ def summarise_decisions(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
     return out
 
 
+def run_figures(outcome: "RunOutcome") -> Dict[str, Any]:
+    """This run's requests and documents. Measured here and kept here only: no answer carries them."""
+    lat = sorted(outcome.latencies)
+    return {
+        "requests": sum(outcome.statuses.values()),
+        "statuses": dict(outcome.statuses),
+        "documents_answered": outcome.answered,
+        "documents_resumed": outcome.resumed,
+        "documents_failed": len(outcome.failed),
+        "latency_ms_p50": lat[len(lat) // 2] if lat else None,
+        "latency_ms_p95": lat[min(len(lat) - 1, int(0.95 * len(lat)))] if lat else None,
+        "input_tokens_mean": round(statistics.fmean(outcome.tokens), 1) if outcome.tokens else None,
+        "counts": dict(outcome.counts),
+    }
+
+
 SERVED_ON = ("cluster-job", "ufal-endpoint", "local", "other")
 
 
 def served_on(url: Optional[str], given: Optional[str] = None) -> str:
-    """Where the lines went, for the paradata, never the URL: the internal endpoint is not published."""
+    """Where the lines went, for the summary's ``this_run``, never the URL: the internal endpoint is not
+    published. A fact of the run, not a setting that shaped the answers: not in the paradata `config`."""
     if given:
         return given
     from urllib.parse import urlsplit  # noqa: PLC0415
@@ -963,11 +1350,27 @@ def served_on(url: Optional[str], given: Optional[str] = None) -> str:
     return "local" if host in ("127.0.0.1", "localhost", "::1") else "other"
 
 
-def _done_keys(path: Path) -> set:
+@dataclass
+class RunOutcome:
+    """What one decision run did. The requests' statuses, latencies and input tokens are this run's only."""
+
+    statuses: Counter = field(default_factory=Counter)
+    latencies: List[float] = field(default_factory=list)
+    tokens: List[float] = field(default_factory=list)
+    counts: Counter = field(default_factory=Counter)
+    answered: int = 0
+    resumed: int = 0
+    failed: List[Tuple[Path, str]] = field(default_factory=list)
+    written: List[Path] = field(default_factory=list)
+
+
+def done_documents(out_dir: Path) -> set:
+    """The documents already answered in *out_dir* (``--resume``): every line asked gets the quality
+    set, so its answers file names them."""
+    path = answers_path(out_dir, "line_quality")
     if not path.is_file():
         return set()
-    with path.open(newline="", encoding="utf-8") as handle:
-        return {_gold_key(r) for r in csv.DictReader(handle)}
+    return {json.loads(line)["subject"]["doc_id"] for line in path.read_text(encoding="utf-8").splitlines() if line}
 
 
 def run_decide(
@@ -985,49 +1388,72 @@ def run_decide(
     review_below: Optional[float] = None,
     resume: bool = False,
     progress: bool = False,
-) -> Tuple[Dict[str, Any], Counter]:
-    """Ask the model about the selected lines of *inputs*; write the sidecar; return (summary, counts)."""
+    model_inputs: Optional[ModelInputs] = None,
+) -> Tuple[Dict[str, Any], RunOutcome]:
+    """Ask the model about the selected lines of *inputs*; append each document's answers and table
+    rows once all its requests have succeeded; return (the table's summary, the run's outcome)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     table = out_dir / "DOC_LINE_DECIDE.csv"
-    if table.exists() and not resume:
-        raise SystemExit(f"{table} exists; pass --resume to continue it or choose another --out-dir")
-    done = _done_keys(table) if resume else None
+    paths = {name: answers_path(out_dir, name) for name in SET_VERSIONS}
+    if not resume and (table.exists() or any(p.exists() for p in paths.values())):
+        raise SystemExit(f"{out_dir} already holds a run; pass --resume to continue it or choose another --out-dir")
+    done = done_documents(out_dir) if resume else set()
     if gold_path:
         gold_docs = {key[0] for key in read_gold(gold_path)}
-        inputs = [p for p in inputs if p.stem in gold_docs]
+        inputs = [p for p in inputs if p.stem.split(".")[0] in gold_docs]
     _init_worker(str(config_path), str(gold_path) if gold_path else None, margin, foreign_min)
     w = _WORKER
-    counts: Counter = Counter()
+    outcome = RunOutcome(written=[*paths.values(), table])
     new_file = not table.exists()
     with table.open("a", newline="", encoding="utf-8") as handle, _tu.override_constants(w["constants"]):
         writer = csv.DictWriter(handle, fieldnames=DECIDE_COLUMNS, extrasaction="ignore")
         if new_file:
             writer.writeheader()
         for index, path in enumerate(inputs, start=1):
-            rows, part = decide_document(
-                client,
-                path,
-                w["expected_langs"],
-                w["known_bases"],
-                w["gold"],
-                tags_only,
-                sample_rate,
-                seed,
-                margin,
-                foreign_min,
-                accept_at,
-                review_below,
-                done,
-            )
-            writer.writerows(rows)
-            handle.flush()
-            counts.update(part)
-            counts["documents"] += 1
+            if path.stem.split(".")[0] in done:
+                outcome.resumed += 1
+                continue
+            try:
+                doc = decide_document(
+                    client,
+                    path,
+                    w["expected_langs"],
+                    w["known_bases"],
+                    w["gold"],
+                    tags_only,
+                    sample_rate,
+                    seed,
+                    margin,
+                    foreign_min,
+                    accept_at,
+                    review_below,
+                    model_inputs,
+                )
+            except (ValueError, KeyError) as exc:  # a record that is not 2.0, or does not validate
+                outcome.failed.append((path, f"input: {exc}"))
+                continue
+            for d in doc.decisions:
+                outcome.statuses[d.status] += 1
+                if d.ok and d.latency_ms is not None:
+                    outcome.latencies.append(float(d.latency_ms))
+                if d.input_tokens is not None:
+                    outcome.tokens.append(float(d.input_tokens))
+            outcome.counts.update(doc.counts)
+            if doc.failure:
+                outcome.failed.append((path, doc.failure))
+            else:
+                writer.writerows(doc.table)
+                handle.flush()
+                for name, rows in doc.answers.items():
+                    with paths[name].open("a", encoding="utf-8") as answers:
+                        answers.write(json.dumps(answers_document(doc.subject, name, rows), ensure_ascii=False) + "\n")
+                outcome.answered += 1
             if progress:
-                print(f"[{index}/{len(inputs)}] {path.name}: {part.get('asked', 0)} lines asked", file=sys.stderr)
+                shown = doc.failure or f"{doc.counts.get('asked', 0)} lines asked"
+                print(f"[{index}/{len(inputs)}] {path.name}: {shown}", file=sys.stderr)
     with table.open(newline="", encoding="utf-8") as handle:
         summary = summarise_decisions(list(csv.DictReader(handle)))
-    return summary, counts
+    return summary, outcome
 
 
 def _env_float(name: str, default: float) -> float:
@@ -1051,7 +1477,9 @@ def build_parser() -> argparse.ArgumentParser:
         description="Tag the lines a decision model would be asked about, and ask it (#10)."
     )
     parser.add_argument("--write-question-sets", action="store_true", help="regenerate decisions/line_*.json and exit")
-    parser.add_argument("--input", type=Path, help="a DOC_LINE_CATEG directory or one CSV")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--input", type=Path, help="a DOC_LINE_CATEG directory or one CSV")
+    source.add_argument("--records", type=Path, help="a folder of records 2.0 (*.json) or one record")
     parser.add_argument("--recursive", action="store_true")
     parser.add_argument("--out-dir", type=Path)
     parser.add_argument(
@@ -1061,18 +1489,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="the constants and languages to score with ($LANGID_CONFIG, else setup/config.txt)",
     )
     parser.add_argument("--gold", type=Path, help="a gold sidecar (file,page_num,line_num,gold_categ): only its lines")
-    parser.add_argument("--workers", type=int, default=1, help="documents scored in parallel (selection only)")
+    parser.add_argument("--workers", type=int, default=1, help="CSVs scored in parallel (selection only)")
     parser.add_argument("--margin", type=float, default=0.05, help="S3: distance to the band edges")
     parser.add_argument("--foreign-min", type=float, default=0.85, help="S4: FastText confidence")
     parser.add_argument("--limit-docs", type=int, help="only the first N documents")
     decide = parser.add_argument_group("the decision run (--decide)")
-    decide.add_argument("--decide", action="store_true", help="ask the decision model; write DOC_LINE_DECIDE.csv")
+    decide.add_argument("--decide", action="store_true", help="ask the decision model; write the answers")
     decide.add_argument("--tags-only", action="store_true", help="only the lines tagged S1–S5")
     decide.add_argument("--sample-rate", type=float, help="a reproducible share of the selected lines (0–1)")
     decide.add_argument("--seed", type=int, default=420)
-    decide.add_argument("--accept-at", type=float, help="category lane threshold (set on dev)")
-    decide.add_argument("--review-below", type=float, help="category lane threshold (set on dev)")
-    decide.add_argument("--resume", action="store_true", help="continue DOC_LINE_DECIDE.csv in --out-dir")
+    decide.add_argument("--accept-at", type=float, help="the table's category lane threshold (set on dev)")
+    decide.add_argument("--review-below", type=float, help="the table's category lane threshold (set on dev)")
+    decide.add_argument("--resume", action="store_true", help="continue --out-dir, asking only missing documents")
     decide.add_argument("--url", default=os.environ.get("DECISION_MODEL_URL"), help="($DECISION_MODEL_URL)")
     decide.add_argument("--model", default=os.environ.get("DECISION_MODEL_NAME"), help="($DECISION_MODEL_NAME)")
     decide.add_argument("--model-revision", default="", help="the served build or HF revision, for the paradata")
@@ -1083,16 +1511,74 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
-    """Write the question sets, tag the lines, or (``--decide``) ask the model; returns the exit status."""
+def selection(args: argparse.Namespace) -> Dict[str, str]:
+    """The selection rule and its statement, for the paradata ``parameters``: a line without an
+    answer was not selected."""
+    if args.gold:
+        rule, statement = "gold", "the lines of the gold sidecar"
+    else:
+        rule, statement = "all", "every line the rules scored"
+    statement += "; a line the pre-filter settled (Empty, Non-text) and a block scored as one unit are not asked"
+    if getattr(args, "tags_only", False):
+        rule, statement = f"{rule}+tags", statement + "; only the lines tagged S1–S5"
+    if getattr(args, "sample_rate", None) is not None:
+        rule = f"{rule}+sample"
+        statement += f"; a share of {args.sample_rate} of them, by a hash of seed {args.seed} and the line's key"
+    statement += (
+        "; the category is asked of the lines tagged S1–S5 only; a line without an answer was not selected, or "
+        "its document failed and is listed among the skipped files"
+    )
+    return {"rule": rule, "statement": statement}
+
+
+def _paradata(
+    args: argparse.Namespace, mode: str, inputs: Sequence[Path], config: Dict[str, Any], service_models: bool
+):
+    """The run's paradata: *config* holds what shaped the output (atrium-project#84 decision 1); the
+    inputs, the constants file and the gold are ``inputs`` by file name and SHA-512. With
+    *service_models*, the records' lines were scored again with the service's FastText and perplexity
+    models: the perplexity model is a setting, as ``classify_TEXT.py`` records it (``model_name``),
+    and both are listed as components."""
+    from atrium_paradata import ParadataLogger, name_only  # noqa: PLC0415
+    from document_hook import PROGRAM_NAME  # noqa: PLC0415
+
+    if service_models:
+        from service.text_inference import ppl_model_name  # noqa: PLC0415
+
+        config = {**config, "model_name": name_only(ppl_model_name(), local_only=True)}
+    paradata = ParadataLogger(
+        program=PROGRAM_NAME,
+        config={"mode": mode, **config},
+        paradata_dir=str(args.out_dir / "paradata"),
+        output_types=["jsonl"] if mode == "decide_lines" else ["csv"],
+        config_dir=str(_ROOT / "setup"),
+    )
+    paradata.set_parameter("selection", selection(args))
+    paradata.set_parameter("margin", args.margin)
+    paradata.set_parameter("foreign_min", args.foreign_min)
+    paradata.add_input_files(args.config, *inputs)
+    if args.gold:
+        paradata.add_input_files(args.gold)
+    if service_models:
+        # A record's lines are scored again with the service's models (record_lines()).
+        from service.text_inference import text_manager  # noqa: PLC0415
+
+        paradata.log_component("fasttext")
+        paradata.log_component(text_manager.ppl_component())
+    return paradata
+
+
+def main(argv: Optional[Sequence[str]] = None, model_inputs: Optional[ModelInputs] = None) -> int:
+    """Write the question sets, tag the lines, or (``--decide``) ask the model; returns the exit status.
+    *model_inputs* stands in for the service's models on ``--records`` (tests)."""
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.write_question_sets:
         for path in write_question_sets():
             print(f"wrote {path.relative_to(_ROOT)}")
         return 0
-    if not args.input or not args.out_dir:
-        parser.error("--input and --out-dir are required (or --write-question-sets)")
+    if not (args.input or args.records) or not args.out_dir:
+        parser.error("--input or --records, and --out-dir, are required (or --write-question-sets)")
     if (args.accept_at is None) != (args.review_below is None):
         parser.error("--accept-at and --review-below go together")
     # Checked before any request: decision_client.lane() refuses a --review-below above --accept-at only
@@ -1105,58 +1591,69 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             parser.error("--review-below must not exceed --accept-at")
     if args.sample_rate is not None and not 0 < args.sample_rate <= 1:
         parser.error("--sample-rate is a share in (0, 1]")
-    inputs = input_files(args.input, args.recursive)
+    if args.records and args.workers > 1:
+        parser.error("--records scores with the service's models in this process: --workers 1")
+    inputs = input_files(args.records or args.input, args.recursive, records=bool(args.records))
     if args.limit_docs:
         inputs = inputs[: args.limit_docs]
     if not inputs:
-        print(f"no CSV under {args.input}", file=sys.stderr)
+        print(f"no {'record' if args.records else 'CSV'} under {args.records or args.input}", file=sys.stderr)
         return 2
     if args.decide:
-        return main_decide(args, parser, inputs)
+        return main_decide(args, parser, inputs, model_inputs)
+    paradata = _paradata(args, "select_lines", inputs, {}, bool(args.records) and model_inputs is None)
     report = run(
-        inputs, args.out_dir, args.config, args.gold, args.workers, args.margin, args.foreign_min, progress=True
+        inputs,
+        args.out_dir,
+        args.config,
+        args.gold,
+        args.workers,
+        args.margin,
+        args.foreign_min,
+        progress=True,
+        model_inputs=model_inputs,
     )
+    for name, reason in report.get("failed", []):
+        paradata.log_skip(name, reason)
+    paradata.add_output_files(args.out_dir / "DOC_LINE_DECIDE_SELECT.csv", args.out_dir / "decide_lines_counts.json")
+    paradata.log_success("csv", report["tagged"])
+    paradata.finalize(input_total=len(inputs), processed_total=report["documents"])
     print(json.dumps({k: report[k] for k in ("documents", "scored", "drift", "tagged", "per_tag")}, indent=2))
-    return 0
+    return 1 if report.get("failed") else 0
 
 
-def main_decide(args: argparse.Namespace, parser: argparse.ArgumentParser, inputs: Sequence[Path]) -> int:
-    """The ``--decide`` run: ask the model, write the sidecar, its summary and the paradata; returns 0."""
+def main_decide(
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+    inputs: Sequence[Path],
+    model_inputs: Optional[ModelInputs] = None,
+) -> int:
+    """The ``--decide`` run: ask the model, write the answers, the table, its summary and the
+    paradata; returns 0, or 1 when a document failed."""
     client = dc.DecisionClient(
         args.url, args.model, timeout_s=args.timeout, retries=args.retries, use_env_proxy=not args.no_proxy
     )
     if not client.endpoint or not client.model:
         parser.error("set --url/--model (or DECISION_MODEL_URL/DECISION_MODEL_NAME)")
-    where = served_on(args.url, args.served_on)
-    digests = {
-        "line_quality": dc.schema_digest(quality_questions()),
-        "line_category": dc.schema_digest(category_questions()),
-        "with_category": dc.schema_digest(line_questions(True)),
-    }
-    from atrium_paradata import ParadataLogger  # noqa: PLC0415
-    from document_hook import PROGRAM_NAME  # noqa: PLC0415
-
-    paradata = ParadataLogger(
-        program=PROGRAM_NAME,
-        config={
-            "mode": "decide_lines",
-            "decision_model": args.model,
-            "decision_revision": args.model_revision,
-            "served_on": where,
-            "decision_schema_digests": digests,
-            "gold": str(args.gold) if args.gold else None,
-            "tags_only": args.tags_only,
-            "sample_rate": args.sample_rate,
-            "seed": args.seed,
-            "accept_at": args.accept_at,
-            "review_below": args.review_below,
-        },
-        paradata_dir=str(args.out_dir / "paradata"),
-        output_types=["csv"],
-        config_dir=str(_ROOT / "setup"),
+    # Only what shaped the answers in `config` (atrium-project#84 decision 1): the model and its
+    # revision. Where it was served is this run's fact, in the summary's `this_run`.
+    paradata = _paradata(
+        args,
+        "decide_lines",
+        inputs,
+        {"decision_model": args.model, "decision_revision": args.model_revision},
+        bool(args.records) and model_inputs is None,
     )
     paradata.log_component("decision_model")
-    summary, counts = run_decide(
+    paradata.set_parameter(
+        "sets", [{"name": name, "version": version, "view": VIEW} for name, version in SET_VERSIONS.items()]
+    )
+    for key in ("tags_only", "sample_rate", "seed"):
+        paradata.set_parameter(key, getattr(args, key))
+    if args.accept_at is not None:
+        paradata.set_parameter("lanes", {"accept_at": args.accept_at, "review_below": args.review_below})
+    paradata.add_input_files(*SET_FILES.values())
+    summary, outcome = run_decide(
         inputs,
         args.out_dir,
         args.config,
@@ -1171,26 +1668,30 @@ def main_decide(args: argparse.Namespace, parser: argparse.ArgumentParser, input
         args.review_below,
         args.resume,
         progress=True,
+        model_inputs=model_inputs,
     )
-    paradata.log_success("csv", counts.get("asked", 0))
-    summary.update(
-        {
-            "tool": "tools/decide_lines.py --decide",
-            "model": args.model,
-            "model_revision": args.model_revision,
-            "served_on": where,
-            "schema_digests": digests,
-            "config": {"path": str(args.config), "sha256": _sha256(args.config)},
-            "gold": {"sidecar": str(args.gold), "sha256": _sha256(args.gold)} if args.gold else None,
-            "counts": dict(counts),
-        }
-    )
-    (args.out_dir / "DOC_LINE_DECIDE.summary.json").write_text(
-        json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
-    paradata.finalize(input_total=counts.get("lines", 0), processed_total=summary["statuses"].get("ok", 0))
-    print(json.dumps({k: summary[k] for k in ("lines", "statuses", "counts")}, indent=2, ensure_ascii=False))
-    return 0
+    for path, reason in outcome.failed:
+        paradata.log_skip(str(path), reason)
+    if outcome.counts.get("not_sampled"):
+        # Explicit sampling is recorded in `limits` (atrium-project#84 §4: sampled, never trimmed).
+        paradata.note_limit(
+            "sample_rate",
+            args.sample_rate,
+            "sampled",
+            outcome.counts["not_sampled"],
+            f"a share of {args.sample_rate} of the selected lines was asked, drawn by a SHA-512 hash of seed "
+            f"{args.seed} and each line's key; the rest were not selected",
+        )
+    summary["this_run"] = {"served_on": served_on(args.url, args.served_on), **run_figures(outcome)}
+    summary_path = args.out_dir / "DOC_LINE_DECIDE.summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    paradata.add_output_files(*(p for p in outcome.written if p.exists()), summary_path)
+    paradata.log_success("jsonl", outcome.answered)
+    paradata.finalize(input_total=len(inputs), processed_total=outcome.answered + outcome.resumed)
+    print(json.dumps({k: summary[k] for k in ("lines", "this_run")}, indent=2, ensure_ascii=False))
+    if outcome.failed:
+        print(f"{len(outcome.failed)} document(s) failed; --resume asks them again", file=sys.stderr)
+    return 1 if outcome.failed else 0
 
 
 if __name__ == "__main__":

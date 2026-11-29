@@ -1,69 +1,90 @@
 {
+  "format": "atrium-decision-set/1",
   "name": "line_quality",
   "version": 2,
+  "status": "draft",
   "generated_by": "tools/decide_lines.py --write-question-sets",
-  "state": {
-    "task": "Judge the OCR text of `line`, one line recognised from a scanned page of an archaeological report or related material from a Czech archive (1920–2020). `before` and `after` are its neighbours on the page."
-  },
-  "scope": "text quality only: what the OCR text of the line shows. The page's orientation and script are its form, read from the image by atrium-page-classification (B4 orientation, B3 elements); f_inverted_letters and f_script_misread name patterns in the text and assert nothing about the page",
-  "source": "#10 plan, Phase B (2026-11-08; v2 2026-11-09, the page-level factors reworded as text symptoms): the factors mirror the rule detectors of docs/reference/categorization_rules.md",
-  "questions": {
-    "f_symbols": {
-      "type": "noul",
-      "instructions": "Does `line` contain stray symbols or punctuation that are not part of any word (e.g. ¦ § ~ ^ |)?"
-    },
-    "f_digits": {
-      "type": "noul",
-      "instructions": "Are digits mixed into words, or is `line` mostly numbers and fragments where words are expected?"
-    },
-    "f_repeated": {
-      "type": "noul",
-      "instructions": "Does `line` contain runs of one repeated character or letter pair (e.g. `iiii`, `ididid`)?"
-    },
-    "f_few_vowels": {
-      "type": "noul",
-      "instructions": "Does `line` contain letter strings with too few vowels to be words (e.g. `HRPSTK`, `vfrbn`)?"
-    },
-    "f_gibberish": {
-      "type": "noul",
-      "instructions": "Does `line` contain letter strings that are not words in any language?"
-    },
-    "f_case": {
-      "type": "noul",
-      "instructions": "Are capital letters out of place inside words (e.g. `dalSÍ`)?"
-    },
-    "f_misread_letters": {
-      "type": "noul",
-      "instructions": "Are some letters misread in otherwise recognisable words (e.g. `fraament okraie` for `fragment okraje`, or lost diacritics)?"
-    },
-    "f_split_merged": {
-      "type": "noul",
-      "instructions": "Are words broken into fragments, or run together without spaces?"
-    },
-    "f_inverted_letters": {
-      "type": "noul",
-      "instructions": "Is `line` made of letter shapes and combinations that no word uses (many w, x, q, or symbols in place of letters), as OCR gives for text it read upside down or mirrored?"
-    },
-    "f_script_misread": {
-      "type": "noul",
-      "instructions": "Are nearly all letters of `line` wrong while its word lengths and spacing still look like writing, as OCR gives when it reads handwriting as print?"
-    },
-    "f_foreign": {
-      "type": "noul",
-      "instructions": "Is `line` written in a language other than Czech or Slovak?"
-    },
-    "quality": {
-      "type": "score",
-      "criteria": [
-        "garbage: no recognisable words",
-        "mostly garbage: a few words can be recognised",
-        "damaged: readable with effort, many errors",
-        "minor errors: readable, with a few wrong letters or symbols",
-        "clean: the text is correct"
+  "aspect": "text_quality",
+  "sources": [
+    {
+      "name": "categorization rules",
+      "path": "docs/reference/categorization_rules.md",
+      "description": "the factors mirror the rule detectors (#10 plan, Phase B; v2 2026-11-09, the page-level factors reworded as text symptoms)"
+    }
+  ],
+  "views": {
+    "line": {
+      "level": "line",
+      "modality": "text",
+      "inputs": [
+        "line_text",
+        "context_lines",
+        "detected_language"
       ],
-      "instructions": "How good is the OCR text of `line`?"
+      "state": {
+        "task": "Judge the OCR text of `line`, one line recognised from a scanned page of an archaeological report or related material from a Czech archive (1920–2020). `before` and `after` are its neighbours on the page."
+      },
+      "questions": {
+        "f_symbols": {
+          "type": "noul",
+          "instructions": "Does `line` contain stray symbols or punctuation that are not part of any word (e.g. ¦ § ~ ^ |)?"
+        },
+        "f_digits": {
+          "type": "noul",
+          "instructions": "Are digits mixed into words, or is `line` mostly numbers and fragments where words are expected?"
+        },
+        "f_repeated": {
+          "type": "noul",
+          "instructions": "Does `line` contain runs of one repeated character or letter pair (e.g. `iiii`, `ididid`)?"
+        },
+        "f_few_vowels": {
+          "type": "noul",
+          "instructions": "Does `line` contain letter strings with too few vowels to be words (e.g. `HRPSTK`, `vfrbn`)?"
+        },
+        "f_gibberish": {
+          "type": "noul",
+          "instructions": "Does `line` contain letter strings that are not words in any language?"
+        },
+        "f_case": {
+          "type": "noul",
+          "instructions": "Are capital letters out of place inside words (e.g. `dalSÍ`)?"
+        },
+        "f_misread_letters": {
+          "type": "noul",
+          "instructions": "Are some letters misread in otherwise recognisable words (e.g. `fraament okraie` for `fragment okraje`, or lost diacritics)?"
+        },
+        "f_split_merged": {
+          "type": "noul",
+          "instructions": "Are words broken into fragments, or run together without spaces?"
+        },
+        "f_inverted_letters": {
+          "type": "noul",
+          "instructions": "Is `line` made of letter shapes and combinations that no word uses (many w, x, q, or symbols in place of letters), as OCR gives for text it read upside down or mirrored?"
+        },
+        "f_script_misread": {
+          "type": "noul",
+          "instructions": "Are nearly all letters of `line` wrong while its word lengths and spacing still look like writing, as OCR gives when it reads handwriting as print?"
+        },
+        "f_foreign": {
+          "type": "noul",
+          "instructions": "Is `line` written in a language other than Czech or Slovak?"
+        },
+        "quality": {
+          "type": "score",
+          "criteria": [
+            "garbage: no recognisable words",
+            "mostly garbage: a few words can be recognised",
+            "damaged: readable with effort, many errors",
+            "minor errors: readable, with a few wrong letters or symbols",
+            "clean: the text is correct"
+          ],
+          "instructions": "How good is the OCR text of `line`?"
+        }
+      },
+      "digest": "16b7ea0297a937cceebac5ef2626d97ab45c3c271a23d858cf6c10f7a30e25ba71a66e425e3d0fdbe866422ff8c5e4f9bffcf9dd247b274eeaa72f14eb2871d3"
     }
   },
+  "scope": "text quality only: what the OCR text of the line shows. The page's orientation and script are its form, read from the image by atrium-page-classification (B4 orientation, B3 elements); f_inverted_letters and f_script_misread name patterns in the text and assert nothing about the page",
   "degradation_factors": [
     "f_symbols",
     "f_digits",
@@ -152,6 +173,5 @@
         "weird_wx"
       ]
     }
-  },
-  "schema_digest": "7bac738ed2d535808b180b1a6268c414fdd252580c312a771173f2aa5a16a66a"
+  }
 }

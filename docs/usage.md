@@ -767,12 +767,20 @@ characters or zero-width spaces), such as an empty paragraph of a DOCX; both sid
 
 Parked during the AMČR pilot: not part of the pipeline or the service.
 
-An offline research tool. It has no service counterpart. It changes no category, record, rule or default: its answers go to files of
-their own. It reads the per-line CSVs of [Step 4.1](#step-41-classify-lines) and scores every line again with the
-pipeline's scorer (`classify_TEXT.score_line`), skipping the pre-filter's `Empty` and `Non-text` lines.
+An offline research tool. It has no service counterpart. It changes no category, record, rule or default: its answers
+go to files of their own. It reads either the per-line CSVs of [Step 4.1](#step-41-classify-lines) (`--input`) or
+records 2.0 (`--records`), and scores every line again with the pipeline's scorer (`classify_TEXT.score_line`).
 
-Without `--decide` it calls no model. It tags the lines the rules are least sure of (the figures are those of the
-shipped `setup/config.txt`):
+* **A CSV** keeps the scorer's model-derived inputs (FastText's label and score, the perplexity), so its rows are
+  re-scored from them, as the offline re-scorer does.
+* **A record** keeps only `categ`, `quality_score` and `lang`, so its lines are scored the way the record builder
+  scored them: the pre-filter, FastText and the perplexity model of the service (loaded once, so `--records` runs
+  with `--workers 1`), the scorer, and the record's document passes, run again for the flags that say which pass
+  changed a line. Every line with text is scored, whatever its text source; a block scored as one unit
+  (`unit: "block"`) is not a line and is never asked.
+
+Lines the pre-filter settles (`Empty`, `Non-text`) are skipped. Without `--decide` it calls no model. It tags the lines
+the rules are least sure of (the figures are those of the shipped `setup/config.txt`):
 
 | Tag | The line                                                                                                                                                                              |
 |-----|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -782,24 +790,27 @@ shipped `setup/config.txt`):
 | S4  | is neither Czech nor Slovak to FastText, at an `orig_lang_score` of at least `--foreign-min`, and is stored `Noisy`                                                                   |
 | S5  | was changed by a document pass (`pp_dedup`, `pp_surrounded_trash`, `pp_inverted_run`, `pp_page_context`)                                                                              |
 
-"Stored" is the category in the CSV; "its own verdict" is the new score's, before any document pass.
+"Stored" is the category in the CSV or the record; "its own verdict" is the new score's, before any document pass. A
+line whose category after the passes differs from the stored one is counted as drift: the input was written by other
+code, constants or model numbers than the run's.
 
 ```bash
 python3 tools/decide_lines.py --input data_samples/DOC_LINE_CATEG --out-dir /tmp/select
+python3 tools/decide_lines.py --records data_samples/RECORD --out-dir /tmp/select-records
 python3 tools/decide_lines.py --input <DOC_LINE_CATEG dir> --gold tools/gold/sidecars/issue30_gold_2067.csv \
     --out-dir <dir> --workers 8
 ```
 
-It writes two files to `--out-dir`. `DOC_LINE_DECIDE_SELECT.csv` has one row per tagged line: its key, tags, stored
-and new category, the cascade's reason, the scores, the language, the late gates that fired, the document-pass flags
-and the text. `decide_lines_counts.json` has the lines of each tag, the overlaps, and the drift: lines whose new
-category differs from the stored one with no document pass to explain it, a sign that the CSV was written by other
-code or constants. With `--gold`, only the gold documents and lines are read, and each tag's stored categories are
-compared with `gold_categ`.
+It writes to `--out-dir`. `DOC_LINE_DECIDE_SELECT.csv` has one row per tagged line: its key, tags, stored and new
+category, the cascade's reason, the scores, the language, the late gates that fired, the document-pass flags and the
+text. `decide_lines_counts.json` has the lines of each tag, the overlaps, the drift and the block units, and names the
+constants file and the gold sidecar by file name and SHA-512. With `--gold`, only the gold documents and lines are read
+(keyed `file`, `page_num`, `line_num`, which a record of the batch path keeps as its `page` and `line`), and each tag's
+stored categories are compared with `gold_categ`. The run's paradata go to `paradata/`.
 
 **`--decide`** asks a decision model at `POST /v1/systemone` on `--url`, through
 [decision_client.py](../decision_client.py) (vendored from page-classification). The model gets the text only: the
-line, its `original_text` when that differs, up to two non-empty lines before and after it on the same page, and
+line, its uncorrected text when that differs, up to two non-empty lines before and after it on the same page, and
 FastText's raw label. No rule signal is sent. Every line asked (all scored lines, or those `--gold`, `--tags-only`
 and `--sample-rate` leave) gets the questions of [decisions/line_quality.v2.json](../decisions/line_quality.v2.json):
 
@@ -816,7 +827,9 @@ atrium-page-classification; the two symptom factors name a pattern in the text a
 A line tagged S1–S5 is also asked, in the same request, the category choice of
 [decisions/line_category.v1.json](../decisions/line_category.v1.json): `Clear`, `Noisy`, `Trash` or `Non-text`, with
 their definitions from `atrium_vocab.py`. Both files are written from the code by
-`python3 tools/decide_lines.py --write-question-sets`.
+`python3 tools/decide_lines.py --write-question-sets`, in the layout of
+[decisions/question_set.schema.json](../decisions/question_set.schema.json), each with the SHA-512 digest of the
+request it sends.
 
 ```bash
 export DECISION_MODEL_URL=<server>
@@ -826,42 +839,60 @@ python3 tools/decide_lines.py --input data_samples/DOC_LINE_CATEG --out-dir /tmp
 
 | Option                          | Default                                     | What it does                                                                                                                                   |
 |---------------------------------|---------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------|
-| `--input`, `--out-dir`          | required                                    | a `DOC_LINE_CATEG` folder or one CSV (`--recursive` takes subfolders too); where the outputs go                                                |
+| `--input`, `--records`          | one of them                                 | a `DOC_LINE_CATEG` folder or one CSV, or a folder of records 2.0 (`*.json`) or one record (`--recursive` takes subfolders too)                 |
+| `--out-dir`                     | required                                    | where the outputs go                                                                                                                           |
 | `--config`                      | `LANGID_CONFIG`, else `setup/config.txt`    | the constants and languages of the new score, the file the batch stages and the service read                                                   |
 | `--gold`                        | none                                        | a gold sidecar (`file,page_num,line_num,gold_categ`): only its lines                                                                           |
 | `--margin`, `--foreign-min`     | 0.05, 0.85                                  | S3 and S4                                                                                                                                      |
-| `--workers`                     | 1                                           | documents scored in parallel, without `--decide` only                                                                                          |
+| `--workers`                     | 1                                           | CSVs scored in parallel, without `--decide` only; `--records` runs with 1                                                                      |
 | `--limit-docs`                  | every document                              | the first N documents                                                                                                                          |
 | `--tags-only`                   | off                                         | `--decide`: only the S1–S5 lines                                                                                                               |
-| `--sample-rate`, `--seed`       | every line, 420                             | `--decide`: a share in (0, 1] of the lines otherwise asked, chosen by a hash of the seed and the line's key: the same seed asks the same lines |
-| `--accept-at`, `--review-below` | none                                        | `--decide`: the category's `lane`, by its confidence (below)                                                                                   |
-| `--resume`                      | off                                         | `--decide`: continue `DOC_LINE_DECIDE.csv`, skipping the lines it has; without it, an existing file stops the run                              |
+| `--sample-rate`, `--seed`       | every line, 420                             | `--decide`: a share in (0, 1] of the lines otherwise asked, by a hash of the seed and the line's key (a `sampled` note in `limits`)            |
+| `--accept-at`, `--review-below` | none                                        | `--decide`: the table's category `lane`, by its confidence (below)                                                                             |
+| `--resume`                      | off                                         | `--decide`: continue `--out-dir`, asking only the documents that have no answers yet; without it, an earlier run there stops the run           |
 | `--url`, `--model`              | `DECISION_MODEL_URL`, `DECISION_MODEL_NAME` | `--decide`: the server and the model; both are needed                                                                                          |
 | `--model-revision`              | empty                                       | the served build or Hugging Face revision, for the paradata                                                                                    |
-| `--served-on`                   | `local` for a loopback URL, else `other`    | `cluster-job`, `ufal-endpoint`, `local` or `other`: where the lines went, recorded instead of the URL                                          |
+| `--served-on`                   | `local` for a loopback URL, else `other`    | `cluster-job`, `ufal-endpoint`, `local` or `other`: where the lines went, in the summary instead of the URL                                    |
 | `--timeout`, `--retries`        | `DECISION_TIMEOUT_S`, else 60; 2            | seconds per request; repeats of a request the server answered with 429 or 5xx, or could not be reached                                         |
 | `--no-proxy`                    | off                                         | ignore the proxy environment variables                                                                                                         |
 
-**The lane.** With `--accept-at` and `--review-below`, the category's confidence puts each asked line in a lane:
-`accept` at or above `--accept-at`, `review` below `--review-below`, `escalate` in between. Give both or neither,
-each in [0, 1], and `--review-below` no higher than `--accept-at`. Otherwise the run stops before the first request
-(exit status 2). Set them on development data, for one model revision and one wording of the questions.
+**The lane.** With `--accept-at` and `--review-below`, the category's confidence puts each asked line of the table in
+a lane: `accept` at or above `--accept-at`, `review` below `--review-below`, `escalate` in between. Give both or
+neither, each in [0, 1], and `--review-below` no higher than `--accept-at`. Otherwise the run stops before the first
+request (exit status 2). Set them on development data, for one model revision and one wording of the questions. They
+are recorded in the paradata, and the answers do not depend on them.
 
 The outputs of `--decide`, in `--out-dir`:
 
-* `DOC_LINE_DECIDE.csv`: one row per line asked. It holds the key, the tags, the stored, new and gold categories, the
-  rules' raw score, the rules' view of each factor (`R_*`), the model's probability of each (`P_*`), the expected
-  score `E_quality` and `quality` (`E_quality` / 4), `damage_index` (the mean probability of the ten factors), the
-  category with its probabilities, `confidence` and `lane`, the request's `status`, `error`, latency, input tokens,
-  attempts and schema digest, and the text. A server that fails is a row with its `status` (`error`, `timeout`,
-  `rejected`, `invalid`), not a stopped run.
-* `DOC_LINE_DECIDE.summary.json`: the statuses and latencies; each factor's agreement with the rules' view (not with
-  gold); the score against `gold_categ` beside the rules' raw score (Spearman, AUC); and per tag, how often the
-  category agrees with the stored one, with the gold lines it fixed and broke (McNemar's exact test).
-* `paradata/<YYMMDD-HHmmss>_ocr-postprocess.json`: the run, with the model, its revision, `served_on`, the schema
-  digests and the options, and the `decision_model` component
-  ([the components a run lists](reference/paradata.md#the-components-a-run-lists)). The URL is not recorded.
+* `line_quality.v2.line.answers.jsonl` and `line_category.v1.line.answers.jsonl`: one line per document, in the
+  format of [decisions/answers.schema.json](../decisions/answers.schema.json). A line names the document by its
+  `doc_id` (and the original's file name and SHA-512 when the record carries them) and each answered line by the
+  record's key,
+  `page` and `line`, with its S1–S5 tags (`selected_by`) and the model's probabilities: for each yes/no question the
+  probability of yes, for the score each level's and the expected one, for the category each option's and the most
+  probable one. It holds nothing about the run: no model, server, status, latency or path.
+* `DOC_LINE_DECIDE.csv`: the evaluation view, one row per line asked. It holds the key, the tags, the stored, new and
+  gold categories, the rules' raw score, the rules' view of each factor (`R_*`), the model's probability of each
+  (`P_*`), the expected score `E_quality` and `quality` (`E_quality` / 4), `damage_index` (the mean probability of the
+  ten factors), the category with its probabilities, `confidence` and `lane`, and the text.
+* `DOC_LINE_DECIDE.summary.json`: each factor's agreement with the rules' view (not with gold); the score against
+  `gold_categ` beside the rules' raw score (Spearman, AUC); per tag, how often the category agrees with the stored
+  one, with the gold lines it fixed and broke (McNemar's exact test); and this run's requests: where they were
+  served (`--served-on`), their statuses, the latency, the input tokens, and the documents answered, resumed and
+  failed.
+* `paradata/<YYMMDD-HHmmss>_ocr-postprocess.json`: the run, as
+  [atrium-project#84](https://github.com/ufal/atrium-project/issues/84) decisions 1, 2 and 4 set it. `config` holds
+  only what shaped the answers: the model and its revision, and on `--records` the perplexity model that scored the
+  lines (`model_name`, as `classify_TEXT.py` records it); `parameters` the two sets, the margins, the sampling, the
+  lanes and the selection rule with its statement, so a line without an answer reads as not selected, not as a gap;
+  `limits` the `--sample-rate` draw (`sampled`); `inputs` and `outputs` name every file read and written (the
+  question sets, the constants file, the CSVs or records, the gold sidecar; the answers, the table and the summary)
+  by file name and SHA-512. It lists the `decision_model` component, and on `--records` FastText and the perplexity
+  model ([the components a run lists](reference/paradata.md#the-components-a-run-lists)). The URL is recorded
+  nowhere.
 
-Exit status: 0 when the run completed, 2 for a wrong option or an input without CSVs, 1 when `DOC_LINE_DECIDE.csv`
-exists and `--resume` was not given. The three sample documents are public; which archive text may go to which
-server is not settled ([atrium-project#83](https://github.com/ufal/atrium-project/issues/83)).
+A document whose requests do not all succeed, or a record that is not 2.0, gets no answers and no table rows. It is
+listed among the paradata's skipped files, the run goes on, and it exits 1 at the end; `--resume` asks only the
+documents still missing. Exit status 2 is a wrong option or an input without CSVs or records. The three sample
+documents are public; which archive text may go to which server is not settled
+([atrium-project#83](https://github.com/ufal/atrium-project/issues/83)).

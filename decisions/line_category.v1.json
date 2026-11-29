@@ -1,22 +1,59 @@
 {
+  "format": "atrium-decision-set/1",
   "name": "line_category",
   "version": 1,
+  "status": "draft",
   "generated_by": "tools/decide_lines.py --write-question-sets",
-  "state": {
-    "task": "Judge the OCR text of `line`, one line recognised from a scanned page of an archaeological report or related material from a Czech archive (1920–2020). `before` and `after` are its neighbours on the page."
-  },
-  "source": "categories and definitions: atrium_vocab.CONCEPTS['line-category']; asked on S1–S5 lines",
-  "questions": {
+  "aspect": "text_quality",
+  "sources": [
+    {
+      "name": "line-category",
+      "uri": "https://w3id.org/atrium/scheme/line-category",
+      "path": "atrium_vocab.py",
+      "description": "the categories and their English definitions; asked of the lines tagged S1–S5"
+    }
+  ],
+  "options": {
     "line_category": {
-      "type": "choice",
-      "criteria": {
-        "Clear": "Structurally sound text with low perplexity.",
-        "Noisy": "Partially degraded text (e.g., isolated strange symbols, mid-word uppercase).",
-        "Trash": "Severe OCR corruption, high symbol density, gibberish, or failed language ID.",
-        "Non-text": "Lines that are too short, lack letters, or are purely numbers/symbols."
+      "Clear": {
+        "uri": "https://w3id.org/atrium/line-category/Clear"
       },
-      "instructions": "Which category describes `line`?"
+      "Noisy": {
+        "uri": "https://w3id.org/atrium/line-category/Noisy"
+      },
+      "Trash": {
+        "uri": "https://w3id.org/atrium/line-category/Trash"
+      },
+      "Non-text": {
+        "uri": "https://w3id.org/atrium/line-category/Non-text"
+      }
     }
   },
-  "schema_digest": "72c57f1f36c0282b63bc4fe2d325a86bb20350356caa2b090e8e2e9c94b4ced4"
+  "views": {
+    "line": {
+      "level": "line",
+      "modality": "text",
+      "inputs": [
+        "line_text",
+        "context_lines",
+        "detected_language"
+      ],
+      "state": {
+        "task": "Judge the OCR text of `line`, one line recognised from a scanned page of an archaeological report or related material from a Czech archive (1920–2020). `before` and `after` are its neighbours on the page."
+      },
+      "questions": {
+        "line_category": {
+          "type": "choice",
+          "criteria": {
+            "Clear": "Structurally sound text with low perplexity.",
+            "Noisy": "Partially degraded text (e.g., isolated strange symbols, mid-word uppercase).",
+            "Trash": "Severe OCR corruption, high symbol density, gibberish, or failed language ID.",
+            "Non-text": "Lines that are too short, lack letters, or are purely numbers/symbols."
+          },
+          "instructions": "Which category describes `line`?"
+        }
+      },
+      "digest": "d2a8d0f5f464ec1fdc6e7fd22b118d7aab4bbcea7d2869e18c972182e3557a987e99c7a8c25e3c03b88196e7aca949743a412ee8ffc1cf672544166c46fa784a"
+    }
+  }
 }

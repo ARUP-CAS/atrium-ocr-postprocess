@@ -1,0 +1,225 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ufal/atrium-ocr-postprocess/decisions/answers.schema.json",
+  "title": "ocr-postprocess: a decision model's answers about one document's lines",
+  "description": "Parked during the AMČR pilot: not part of the pipeline or the service. One document's answers to one view of one question set, as tools/decide_lines.py writes them: one document per line of <name>.v<N>.<view>.answers.jsonl. The document is named as its record names it (doc_id, and the original's SHA-512 when the record carries it); its lines by the record's line key, page and line. The file holds answers only: the model, where it ran, the selection rule and every file read or written are in the run's paradata, and latency and failed requests are counted in the run's summary. A line without a row was not selected; a document whose requests did not all succeed gets no document. categ and quality_score stay the rules': nothing here changes a record.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "subject",
+    "set",
+    "lines"
+  ],
+  "properties": {
+    "format": {
+      "const": "atrium-decisions/1"
+    },
+    "subject": {
+      "$ref": "#/$defs/document_subject"
+    },
+    "set": {
+      "$ref": "#/$defs/set_ref"
+    },
+    "lines": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/line_row"
+      }
+    }
+  },
+  "$defs": {
+    "sha512": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{128}$"
+    },
+    "document_subject": {
+      "type": "object",
+      "description": "An AMČR document, named as its record names it: its doc_id and, when the record has them, its original's file name and SHA-512 (source.filename, source.sha512), always together (atrium-project#84 decision 2: the file's name next to its hash).",
+      "additionalProperties": false,
+      "required": [
+        "doc_id"
+      ],
+      "properties": {
+        "doc_id": {
+          "$ref": "https://github.com/ufal/atrium-project/docs/templates/shared/atrium_document.schema.json#/properties/doc_id"
+        },
+        "source_filename": {
+          "$ref": "https://github.com/ufal/atrium-project/docs/templates/shared/atrium_document.schema.json#/properties/source/properties/filename",
+          "minLength": 1,
+          "pattern": "^[^/\\\\]+$",
+          "description": "A file name, never a path."
+        },
+        "source_sha512": {
+          "$ref": "https://github.com/ufal/atrium-project/docs/templates/shared/atrium_document.schema.json#/properties/source/properties/sha512"
+        }
+      },
+      "dependentRequired": {
+        "source_filename": [
+          "source_sha512"
+        ],
+        "source_sha512": [
+          "source_filename"
+        ]
+      }
+    },
+    "set_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "view"
+      ],
+      "properties": {
+        "name": {
+          "enum": [
+            "line_quality",
+            "line_category"
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "view": {
+          "const": "line"
+        }
+      }
+    },
+    "line_row": {
+      "type": "object",
+      "description": "One line, keyed as the record keys it: its page label and its line number on the page (record schema 2.0, $defs/line_key).",
+      "allOf": [
+        {
+          "$ref": "https://github.com/ufal/atrium-project/docs/templates/shared/atrium_document.schema.json#/$defs/line_key"
+        }
+      ],
+      "additionalProperties": false,
+      "required": [
+        "page",
+        "line",
+        "answers"
+      ],
+      "properties": {
+        "page": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "selected_by": {
+          "type": "array",
+          "description": "The ambiguity tags of the line (S1–S5), when it has any: where the rules are least sure. A line asked under the run's selection rule alone has none.",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "S1",
+              "S2",
+              "S3",
+              "S4",
+              "S5"
+            ]
+          }
+        },
+        "answers": {
+          "$ref": "#/$defs/answers"
+        }
+      }
+    },
+    "answers": {
+      "type": "object",
+      "description": "Question id → the model's answer, for every question of the view.",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/choice_answer"
+          },
+          {
+            "$ref": "#/$defs/score_answer"
+          },
+          {
+            "$ref": "#/$defs/noul_answer"
+          }
+        ]
+      }
+    },
+    "probability": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "choice_answer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "choice",
+        "probabilities"
+      ],
+      "properties": {
+        "choice": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The most probable option."
+        },
+        "probabilities": {
+          "type": "object",
+          "description": "Every option offered → its probability; they sum to 1.",
+          "minProperties": 2,
+          "maxProperties": 255,
+          "additionalProperties": {
+            "$ref": "#/$defs/probability"
+          }
+        }
+      }
+    },
+    "score_answer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "score",
+        "probabilities"
+      ],
+      "properties": {
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "description": "The expected level: the probability-weighted mean."
+        },
+        "probabilities": {
+          "type": "object",
+          "description": "Every level, \"0\" up → its probability.",
+          "minProperties": 2,
+          "maxProperties": 255,
+          "propertyNames": {
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/probability"
+          }
+        }
+      }
+    },
+    "noul_answer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "p_true"
+      ],
+      "properties": {
+        "p_true": {
+          "$ref": "#/$defs/probability",
+          "description": "The probability of yes."
+        }
+      }
+    }
+  }
+}

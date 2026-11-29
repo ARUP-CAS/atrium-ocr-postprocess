@@ -5,6 +5,7 @@ re-scored by the production scorer, with a gold sidecar, in one process and in t
 """
 
 import csv
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -223,7 +224,10 @@ def test_main_scores_with_the_langid_config_file(tmp_path, monkeypatch):
     monkeypatch.setenv("LANGID_CONFIG", str(config))
     assert dl.main(["--input", str(tmp_path / "in"), "--out-dir", str(tmp_path / "out")]) == 0
     counts = json.loads((tmp_path / "out" / "decide_lines_counts.json").read_text(encoding="utf-8"))
-    assert counts["config"]["path"] == str(config)
+    assert counts["config"] == {"name": "config.txt", "sha512": hashlib.sha512(config.read_bytes()).hexdigest()}
+    (record,) = (tmp_path / "out" / "paradata").glob("*.json")
+    entry = next(e for e in json.loads(record.read_text(encoding="utf-8"))["inputs"] if e["name"] == "config.txt")
+    assert entry["sha512"] == counts["config"]["sha512"]
 
 
 # ── the decision run (--decide, #10 Phase B/C) ────────────────────────────────────────────────
@@ -238,6 +242,13 @@ def _client(fake):
 def _read(path):
     with path.open(newline="", encoding="utf-8") as handle:
         return list(csv.DictReader(handle))
+
+
+def _answers(out_dir, name):
+    path = dl.answers_path(out_dir, name)
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 @pytest.mark.parametrize("path", sorted(dl.question_sets(), key=str), ids=lambda p: p.name)
@@ -328,13 +339,24 @@ def test_decide_asks_the_quality_set_and_the_category_only_on_tagged_lines(tmp_p
     _write_doc(tmp_path / "in")
     gold = _gold(tmp_path / "gold.csv")
     with dc.FakeSystemOne() as fake:
-        summary, counts = dl.run_decide(
+        summary, outcome = dl.run_decide(
             dl.input_files(tmp_path / "in"), tmp_path / "out", _ROOT / "setup" / "config.txt", _client(fake), gold
         )
         sent = [set(r["questions"]) for r in fake.requests]
     rows = _read(tmp_path / "out" / "DOC_LINE_DECIDE.csv")
     assert list(rows[0]) == dl.DECIDE_COLUMNS
-    assert counts["asked"] == len(rows) == len(sent) == 3  # the three gold lines
+    assert outcome.counts["asked"] == len(rows) == len(sent) == 3  # the three gold lines
+    (quality,) = _answers(tmp_path / "out", "line_quality")
+    (category,) = _answers(tmp_path / "out", "line_category")
+    assert quality["subject"] == {"doc_id": "CTXTEST01"} and len(quality["lines"]) == 3
+    assert [(r["page"], r["line"]) for r in category["lines"]] == [
+        (r["page_num"], int(r["line_num"])) for r in rows if r["tags"]
+    ]
+    assert all(set(r["answers"]) == set(dl.quality_questions()) for r in quality["lines"])
+    assert all(
+        r["selected_by"] == r_csv["tags"].split("|")
+        for r, r_csv in zip(category["lines"], [x for x in rows if x["tags"]], strict=True)
+    )
     for row, questions in zip(rows, sent, strict=True):
         assert ("line_category" in questions) == bool(row["tags"])
         assert (row["category"] != "") == bool(row["tags"])
@@ -342,7 +364,7 @@ def test_decide_asks_the_quality_set_and_the_category_only_on_tagged_lines(tmp_p
         assert float(row["damage_index"]) == pytest.approx(
             sum(float(row[f"P_{f}"]) for f in dl.FACTORS) / len(dl.FACTORS), abs=1e-3
         )
-    assert summary["statuses"] == {"ok": 3}
+    assert outcome.statuses == {"ok": 3} and summary["lines"] == 3
     assert summary["quality_vs_gold"]["lines"] == 3
     assert "S1" in summary["category_per_tag"] and summary["category_per_tag"]["S1"]["gold_lines"] == 1
     assert set(summary["factors"]) == {*dl.FACTORS, *dl.CONTEXT}
@@ -353,15 +375,21 @@ def test_decide_tags_only_resume_and_a_failing_server(tmp_path):
     config = _ROOT / "setup" / "config.txt"
     inputs = dl.input_files(tmp_path / "in")
     with dc.FakeSystemOne(lambda r: (500, {"error": "down"})) as fake:
-        summary, counts = dl.run_decide(inputs, tmp_path / "out", config, _client(fake), tags_only=True)
-    rows = _read(tmp_path / "out" / "DOC_LINE_DECIDE.csv")
-    assert rows and all(r["tags"] for r in rows) and counts["not_selected"] >= 1
-    assert {r["status"] for r in rows} == {"error"} and all(r["quality"] == "" for r in rows)
+        summary, outcome = dl.run_decide(inputs, tmp_path / "out", config, _client(fake), tags_only=True)
+    # the first request fails: the document gets no answers and no table rows, and is reported
+    assert [p.name for p, _ in outcome.failed] == ["CTXTEST01.csv"] and outcome.statuses == {"error": 1}
+    assert _read(tmp_path / "out" / "DOC_LINE_DECIDE.csv") == [] and _answers(tmp_path / "out", "line_quality") == []
     with pytest.raises(SystemExit):
         dl.run_decide(inputs, tmp_path / "out", config, _client(fake))
     with dc.FakeSystemOne() as fake:
         _, again = dl.run_decide(inputs, tmp_path / "out", config, _client(fake), tags_only=True, resume=True)
-    assert again["asked"] == 0 and again["resumed"] == len(rows)
+    rows = _read(tmp_path / "out" / "DOC_LINE_DECIDE.csv")
+    assert rows and all(r["tags"] for r in rows) and again.counts["not_selected"] >= 1
+    assert again.counts["asked"] == len(rows) and again.answered == 1 and not again.failed
+    with dc.FakeSystemOne() as fake:
+        _, third = dl.run_decide(inputs, tmp_path / "out", config, _client(fake), tags_only=True, resume=True)
+        assert not fake.requests
+    assert third.resumed == 1
 
 
 def test_summary_metrics():
@@ -379,10 +407,25 @@ def test_main_decide_end_to_end_on_the_samples_names_the_server_by_kind(tmp_path
         code = dl.main(["--input", str(SAMPLES), "--out-dir", str(out), "--decide", "--url", fake.url, "--model", "m"])
     assert code == 0
     summary = json.loads((out / "DOC_LINE_DECIDE.summary.json").read_text(encoding="utf-8"))
-    assert summary["served_on"] == "local" and fake.url not in json.dumps(summary)
-    assert summary["counts"]["asked"] == summary["lines"] > 0
-    records = list((out / "paradata").glob("*.json"))
-    assert records and "decision_model" in records[0].read_text(encoding="utf-8")
+    assert summary["this_run"]["counts"]["asked"] == summary["lines"] > 0
+    (record_path,) = (out / "paradata").glob("*.json")
+    text = record_path.read_text(encoding="utf-8")
+    record = json.loads(text)
+    assert fake.url not in text and fake.url not in json.dumps(summary) and "sha256" not in text
+    assert record["config"] == {"mode": "decide_lines", "decision_model": "m", "decision_revision": ""}
+    assert summary["this_run"]["served_on"] == "local"  # where it ran: this run's fact, not a setting
+    params = record["parameters"]
+    assert params["sets"] == [
+        {"name": "line_quality", "version": 2, "view": "line"},
+        {"name": "line_category", "version": 1, "view": "line"},
+    ]
+    assert params["selection"]["rule"] == "all" and params["margin"] == 0.05
+    inputs = {e["name"] for e in record["inputs"]}
+    assert {"config.txt", "line_quality.v2.json", "line_category.v1.json", "CTX000000001.csv"} <= inputs
+    outputs = {e["name"] for e in record["outputs"]}
+    assert {"line_quality.v2.line.answers.jsonl", "DOC_LINE_DECIDE.csv", "DOC_LINE_DECIDE.summary.json"} <= outputs
+    assert all(len(e["sha512"]) == 128 and e["stored"] is False for e in record["inputs"] + record["outputs"])
+    assert any(c["name"] == "decision_model" for c in record["components"])
 
 
 def test_main_decide_refuses_an_unconfigured_server(tmp_path, monkeypatch):
@@ -445,4 +488,15 @@ def test_main_sample_rate_asks_the_same_share_of_the_lines_each_time(tmp_path):
     assert share == [key for key in every if dl._sampled(key, 0.5, 7)]
     assert 0 < len(share) < len(every)
     summary = json.loads((tmp_path / "a" / "DOC_LINE_DECIDE.summary.json").read_text(encoding="utf-8"))
-    assert summary["counts"]["not_selected"] == len(every) - len(share)
+    assert summary["this_run"]["counts"]["not_selected"] == len(every) - len(share)
+    # the sampling is the paradata's `limits` note, `sampled` (atrium-project#84 §4)
+    (record_path,) = (tmp_path / "a" / "paradata").glob("*.json")
+    (note,) = json.loads(record_path.read_text(encoding="utf-8"))["limits"]
+    assert (note["limit"], note["value"], note["effect"], note["count"]) == (
+        "sample_rate",
+        0.5,
+        "sampled",
+        len(every) - len(share),
+    )
+    (record_path,) = (tmp_path / "all" / "paradata").glob("*.json")
+    assert json.loads(record_path.read_text(encoding="utf-8"))["limits"] == []
