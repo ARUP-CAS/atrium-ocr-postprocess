@@ -34,9 +34,9 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from atrium_limits import LimitNotes
+from atrium_limits import ContentLimitError, LimitNotes
 from atrium_paradata import ParadataLogger
-from document_hook import PROGRAM_NAME
+from document_hook import PROGRAM_NAME, RECORD_DISTRIBUTION
 from record_scoring import UnknownPages, answer_lines, parse_pages, score_record, scored_by_model, select_lines
 
 RECORD_SUFFIX = ".document.json"
@@ -93,6 +93,9 @@ def score_file(
         logger=run,
     )
     run.note_limits(notes)
+    if scored["document_json"] is record:
+        # Nothing written: the record read is still named, as the service names it (atrium-project#84).
+        run.add_input(RECORD_DISTRIBUTION, raw, media_type="application/json")
     body = {
         "type": scored["type"],
         "doc_id": scored["doc_id"],
@@ -162,25 +165,26 @@ def main(argv: Optional[List[str]] = None, classify: Optional[Classifier] = None
 
     run = ParadataLogger(
         program=PROGRAM_NAME,
-        config={
-            "command": "score_record",
-            "records": len(files),
-            "pages": args.pages,
-            "scores": args.scores,
-        },
+        # Settings only (atrium-project#84 1(c)): the page selection shaped the scores, so it is a
+        # parameter, as in the service; how many records the run read is in `statistics`.
+        config={"command": "score_record", "scores": args.scores},
         paradata_dir=args.paradata_dir,
         config_dir=str(SETUP_DIR),
     )
+    if args.pages:
+        run.set_parameter("pages", sorted(parse_pages(args.pages) or ()))
     out_dir = Path(args.out_dir) if args.out_dir else None
     failed = 0
     model_used = False
     for path in files:
         try:
             body = score_file(path, classify, run, out_dir=out_dir, pages=args.pages, scores=args.scores)
-        except ValueError as exc:
+        except (ValueError, ContentLimitError) as exc:
+            # ContentLimitError: a line the model cannot score whole fails that record (D13), as the
+            # service's 422 `limit_exceeded`; the run goes on and its paradata are still written.
             failed += 1
             run.log_skip(str(path), str(exc))
-            print(f"score_record: {exc}", file=sys.stderr)
+            print(f"score_record: {path}: {exc}", file=sys.stderr)
             continue
         model_used = model_used or scored_by_model(body["cleaned_lines"])
         run.log_document_success()

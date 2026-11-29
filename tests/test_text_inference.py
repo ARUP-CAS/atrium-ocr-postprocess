@@ -157,13 +157,17 @@ def test_process_document_batches_perplexity_calls(tmp_path, monkeypatch):
 
 
 def test_process_alto_reorders_and_dehyphenates_across_lines(tmp_path, monkeypatch):
-    """layout_model=None (the class default) forces the document-order
-    fallback deterministically, regardless of whether v3.helpers happens to be
-    importable in this environment — see process_alto's boxes2inputs/
-    layout_model guard."""
+    """LayoutReader stubbed to keep the document order, deterministically, whether or not v3.helpers
+    is importable here. Without a layout model the request is refused (`dependency_missing`) since
+    atrium-project#84, instead of answering in the document order under LayoutReader's name."""
     _patched_ppl(monkeypatch)
     m = _manager_with_mocked_ft()
     assert m.layout_model is None
+    import service.text_inference as ti
+
+    m.layout_model = object()
+    monkeypatch.setattr(ti, "boxes2inputs", lambda boxes: {}, raising=False)
+    monkeypatch.setattr(ti, "_run_layout_reader", lambda lines, boxes, *a, **k: (lines, boxes))
 
     xml_path = tmp_path / "doc.xml"
     xml_path.write_text(_ALTO_TWO_LINES_WITH_HYPHEN, encoding="utf-8")

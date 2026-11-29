@@ -438,14 +438,12 @@ def test_process_text_upload_accretes_under_the_single_page_label(mock_process, 
 
 
 @patch("service.text_api.text_manager.process_alto", create=True)
-def test_process_refuses_to_attribute_a_multipage_upload(mock_process, tmp_path, monkeypatch, caplog):
+def test_process_refuses_to_attribute_a_multipage_upload(mock_process, tmp_path, monkeypatch):
     """The service's inference flattens every <Page> into one list scaled by the first
     page's geometry, so `result` cannot say which page a line came from. Guessing would
-    write misattributed rows into a record other tools align their fields onto, so the
-    accretion is skipped — loudly — while the response still carries the lines.
-
-    The warning moved from print(file=sys.stderr) to logger.warning() under issue #61
-    (logs as an event stream); assert on caplog rather than capsys accordingly."""
+    write misattributed rows into a record other tools align their fields onto. Since
+    atrium-project#84 (D13) the call that asked for the record write is refused, 422
+    `unattributable_pages`; until then it was a log warning and a 200 without the write."""
     monkeypatch.chdir(tmp_path)
     mock_process.return_value = {"type": "alto_xml", "cleaned_lines": _CLASSIFIED_LINES}
     baseline_path = _real_baseline(tmp_path, pages=("7", "8"))
@@ -458,23 +456,19 @@ def test_process_refuses_to_attribute_a_multipage_upload(mock_process, tmp_path,
         },
         data={"task_type": "alto"},
     )
-    assert response.status_code == 200
+    assert response.status_code == 422
     body = response.json()
-    assert [entry["text"] for entry in body["cleaned_lines"]] == [e["text"] for e in _CLASSIFIED_LINES]
-    record = body["document_json_out"]
-    assert "lines" not in record
-    assert record["pages"] == json.loads(baseline_path.read_text(encoding="utf-8"))["pages"]
-    assert "2 <Page> elements" in caplog.text
+    assert body["cause"] == "unattributable_pages" and "2 <Page> elements" in body["detail"]
 
 
 @patch("service.text_api.text_manager.process_json", create=True)
 def test_a_json_upload_without_page_is_not_written_onto_page_one_of_a_multipage_record(
-    mock_process, tmp_path, monkeypatch, caplog
+    mock_process, tmp_path, monkeypatch
 ):
     """A JSON or text upload carries no page identity. With a record of several pages and no `page`
     field it used to be written under the default page "1", silently replacing that page's lines
-    with the lines of whichever page the caller meant. Now it is skipped, loudly, like a multi-page
-    ALTO, while the response still carries the classified lines."""
+    with the lines of whichever page the caller meant. Since atrium-project#84 (D13) the call is
+    refused, 422 `unattributable_pages`, like a multi-page ALTO (a log warning and a 200 before)."""
     monkeypatch.chdir(tmp_path)
     mock_process.return_value = {"type": "json", "cleaned_lines": _CLASSIFIED_LINES}
     baseline_path = _real_baseline(tmp_path, pages=("1", "2", "3"))
@@ -487,13 +481,10 @@ def test_a_json_upload_without_page_is_not_written_onto_page_one_of_a_multipage_
         },
         data={"task_type": "json"},
     )
-    assert response.status_code == 200
+    assert response.status_code == 422
     body = response.json()
-    assert [e["text"] for e in body["cleaned_lines"]] == [e["text"] for e in _CLASSIFIED_LINES]
-    record = body["document_json_out"]
-    assert "lines" not in record, "nothing was written onto page 1 (or any page)"
-    assert record["pages"] == json.loads(baseline_path.read_text(encoding="utf-8"))["pages"]
-    assert "without `page`" in caplog.text and "3 pages" in caplog.text
+    assert body["cause"] == "unattributable_pages"
+    assert "without `page`" in body["detail"] and "3 pages" in body["detail"]
 
 
 @patch("service.text_api.text_manager.process_json", create=True)

@@ -54,7 +54,12 @@ import alto_tools  # noqa: E402
 import tool_limits  # noqa: E402
 from atrium_limits import LimitNotes  # noqa: E402
 from classify_TEXT import score_line  # noqa: E402
-from document_hook import parse_origin_by_kind, resolve_input_origin  # noqa: E402
+from document_hook import (  # noqa: E402
+    content_loss_message,
+    content_loss_reasons,
+    parse_origin_by_kind,
+    resolve_input_origin,
+)
 from extract_JSON_2_TXT import page_text_lines  # noqa: E402
 from page_split import json_pages  # noqa: E402
 
@@ -419,6 +424,10 @@ class TextModelManager:
         if doc.line_count() == 0:
             raise IngestError("no_text", no_text_message(doc))
         _note_reader_limits(doc.notes, notes)
+        lost = content_loss_reasons(doc)
+        if lost:
+            # The command line's rule (text_split): a read that left content out fails (D13).
+            raise IngestError("content_lost", content_loss_message(lost))
         cleaned: List[Dict[str, Any]] = []
         pages: List[Dict[str, Any]] = []
         batch = tool_limits.PPL_BATCH_LINES.get()
@@ -516,9 +525,15 @@ class TextModelManager:
                     lines, norm_boxes, self.layout_model, self.device, notes=notes
                 )
         else:
-            # The ALTO order when v3.helpers is unavailable: the fallback rather than failing the
-            # whole request (#8; mirrors the startup warning above).
-            ordered_lines, ordered_boxes = lines, norm_boxes
+            # LayoutReader was asked for (reading_order=layoutreader) and cannot run here: the
+            # request fails (501 `dependency_missing`) rather than answering in the ALTO order under
+            # a `reading_order: layoutreader` parameter (atrium-project#84). reading_order=alto is
+            # the order this deployment can give.
+            raise IngestError(
+                "dependency_missing",
+                "LayoutReader (v3.helpers and its model) is not available in this deployment; "
+                "send reading_order=alto for the ALTO order",
+            )
 
         full_text = post_process_text(ordered_lines, ordered_boxes)
 

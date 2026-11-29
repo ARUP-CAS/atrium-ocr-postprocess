@@ -745,9 +745,11 @@ def _accretion_records(
     list scaled by the FIRST page's dimensions, so `result` genuinely does not say
     which page a given line came from. Writing them all under one label would put
     misattributed rows into a record other tools then align their own fields onto —
-    the silent-wrong-data failure this whole issue is about. The classified lines are
-    still returned in the HTTP response; only the accretion is skipped, and loudly.
-    Multi-page documents belong to the batch pipeline (page_split.py splits first).
+    the silent-wrong-data failure this whole issue is about. It is called only when a record
+    was sent or asked for (`include_record`), so the call is refused (422
+    `unattributable_pages`) rather than answered without the record write it asked for
+    (D13, atrium-project#84; until then a warning in the log and a 200). Multi-page documents
+    belong to the batch pipeline (page_split.py splits first).
     """
     if task_type == "document":
         # (#31) Pages come from the reader, one label per line. Since record schema 2.0 this repo
@@ -757,15 +759,13 @@ def _accretion_records(
 
     page_labels = parse_alto_page_labels(upload_path) if task_type == "alto" else []
     if len(page_labels) > 1:
-        logger.warning(
-            "upload has %d <Page> elements: /process classifies them as one "
-            "flattened page, so no pages[]/lines[] contribution can be attributed "
-            "per page. Skipping the accretion for this request — split the "
-            "document first (page_split.py) and post one page per request, or "
-            "use the batch pipeline.",
-            len(page_labels),
+        raise AtriumHTTPError(
+            422,
+            f"The upload has {len(page_labels)} <Page> elements: /process classifies them as one flattened "
+            "page, so its lines cannot be written into the record page by page. Split the document first "
+            "(page_split.py) and post one page per request, or use the batch pipeline.",
+            cause="unattributable_pages",
         )
-        return [], []
 
     if task_type in ("json", "text") and len(result.get("pages") or []) > 1:
         # A text upload with form feeds or a paged JSON (atrium-project#72): every line carries its
@@ -776,13 +776,12 @@ def _accretion_records(
     if page is None and task_type in ("json", "text") and _record_page_count(record) > 1:
         # A JSON or text upload says nothing about which page it is, and the record has several:
         # writing it under the default page "1" would silently replace that page's lines.
-        logger.warning(
-            "a %s upload without `page` was sent with a record of %d pages: not writing it into the record "
-            "(send `page`, the record's key for it). The classified lines are still returned.",
-            task_type,
-            _record_page_count(record),
+        raise AtriumHTTPError(
+            422,
+            f"A {task_type} upload without `page` was sent with a record of {_record_page_count(record)} pages: "
+            "send `page`, the record's key the upload is written under.",
+            cause="unattributable_pages",
         )
-        return [], []
 
     page = page or (page_labels[0] if page_labels else SERVICE_PAGE_LABEL)
     lines = _lines_records_from_result(result, page)
@@ -1087,6 +1086,8 @@ async def process_document(
             # A compressed ALTO (.alto.xml.gz) is decompressed by the document reader;
             # the ALTO path parses the uploaded bytes directly.
             task_type = "alto" if kind == "alto" and not compression_of(tmp_path) else "document"
+            # The paradata name the task the call ran, not the internal `sniff` it was resolved from.
+            para_logger.config["task_type"] = task_type
 
         # Which page of the record this upload is written under: decided here, so a wrong page costs
         # no inference.
@@ -1115,6 +1116,8 @@ async def process_document(
                 raise AtriumHTTPError(
                     422, f"malformed: the ALTO upload cannot be read: {exc}.", cause="malformed"
                 ) from exc
+            except IngestError as exc:
+                raise _ingest_http_error(exc) from exc
         elif task_type == "json":
             # A JSON upload that does not decode or parse is the caller's input, not our
             # failure: a 422 with the reader codes the other paths use (it was the catch-all
@@ -1275,6 +1278,9 @@ async def score_record(
     except UnknownPages as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     by_page = selection.by_page
+    if pages and parse_pages(pages):
+        # The page selection shaped the scores: a parameter, as score_record.py records it.
+        para_logger.set_parameter("pages", sorted(parse_pages(pages)))
 
     # The limits as /info reports them: the environment and the config file, not the default alone.
     max_pages, max_lines = LIMITS.get("max_pages"), LIMITS.get("max_lines_per_page")
@@ -1406,6 +1412,10 @@ async def build_record_endpoint(
             raise AtriumHTTPError(422, str(exc), cause=exc.reason) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            # The command line's third failure (build_record.py: failed paradata, exit 1), e.g. a
+            # classifier that answered a different number of lines: a named 500, not a bare one.
+            raise AtriumHTTPError(500, f"Building the record failed: {exc}", cause="build_failed") from exc
         record = json.loads(built.data)
     for name in sorted(_model_components(built.entries)):
         para_logger.log_component(name)

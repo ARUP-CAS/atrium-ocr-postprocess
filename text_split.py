@@ -393,6 +393,12 @@ def main(argv=None) -> int:
                 )
                 if doc.line_count() == 0:
                     raise text_formats.IngestError("no_text", text_formats.no_text_message(doc))
+                lost = document_hook.content_loss_reasons(doc)
+                if lost:
+                    # Before the record and the pages are written: a read that left content out
+                    # fails the document, as the service's 422 `content_lost` (D13). What may only
+                    # be altered stays `partial` below (and `--strict` counts it).
+                    raise text_formats.IngestError("content_lost", document_hook.content_loss_message(lost))
 
                 origin = resolve_text_source_origin(doc, configured_origin, args.source_origin, origin_by_kind)
                 sha512 = _sha512_of(path)

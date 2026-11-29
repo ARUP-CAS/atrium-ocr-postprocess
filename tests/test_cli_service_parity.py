@@ -585,14 +585,13 @@ def test_an_alto_without_coordinates_keeps_its_text_on_both_sides(tmp_path):
     assert batch[0] == ["Bez souřadnic"]
 
 
-def test_a_layoutreader_out_of_memory_keeps_the_alto_order_on_both_sides(tmp_path):
-    """v1.15.0-beta: when even the smallest LayoutReader window runs out of memory, the batch keeps the
-    page in the ALTO's order, as the service does (`_run_layout_reader`); it skipped the page."""
+def test_a_layoutreader_out_of_memory_fails_the_page_on_both_sides(tmp_path):
+    """When even the smallest LayoutReader window runs out of memory, the page fails and writes no text,
+    as the service's request fails (`_run_layout_reader` notes LR_MIN_CHUNK_SIZE as `skipped`, which
+    raises; D13, atrium-project#84). From v1.15.0-beta until then the batch kept the ALTO order."""
     np = pytest.importorskip("numpy")
     import contextlib
     import types
-
-    from service.utils import normalize_boxes, post_process_text
 
     class OutOfMemory(Exception):
         pass
@@ -623,10 +622,17 @@ def test_a_layoutreader_out_of_memory_keeps_the_alto_order_on_both_sides(tmp_pat
     extract = _batch_function(script, "extract_single_page", **namespace)
     alto = tmp_path / "DOC8-1.alto.xml"
     alto.write_bytes(ALTO_BLOCKS)
-    assert extract(("DOC8", "1", str(alto), str(tmp_path / "out"))) is True
-    written = (tmp_path / "out" / "DOC8" / "DOC8-1.txt").read_text(encoding="utf-8")
-    lines, boxes, (width, height) = namespace["parse_alto_xml"](str(alto))
-    assert written == post_process_text(lines, normalize_boxes(boxes, width, height))
+    assert extract(("DOC8", "1", str(alto), str(tmp_path / "out"))) is False
+    assert not (tmp_path / "out" / "DOC8" / "DOC8-1.txt").exists()
+
+    import atrium_limits
+    import tool_limits
+    from service import text_inference
+
+    notes = atrium_limits.LimitNotes()
+    with pytest.raises(atrium_limits.ContentLimitError):
+        notes.note(tool_limits.LR_MIN_CHUNK_SIZE, "skipped", 1, "LayoutReader ran out of memory")
+    assert callable(text_inference._run_layout_reader)
 
 
 def test_a_pages_quality_score_has_four_decimals_on_both_sides():

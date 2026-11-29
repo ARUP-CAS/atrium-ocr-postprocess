@@ -84,6 +84,40 @@ RECORD_ORIGINS: Tuple[Tuple[str, str], ...] = (
     ("legacy", "legacy"),
 )
 
+#: The lossy reader notes (``text_formats.lossy_reasons``) that mean content was LOST -- records,
+#: rows, members, messages or pages skipped, a cell's text missing, repeated cells read once per cap --
+#: as opposed to text that may be altered (recovered XML, replaced or dropped characters, an
+#: unbalanced quote). A document read with one of these fails, on the command line and in the
+#: service alike: an incomplete read writes nothing (D13, atrium-project#84). Kept here, not in the
+#: reader module, because ``text_formats.py`` is vendored into atrium-digital-convert by pin.
+CONTENT_LOSS_NOTES = frozenset(
+    {
+        "jsonl_bad_records",
+        "tsv_bad_rows",
+        "xlsx_bad_shared_string",
+        "sheet_repeat_capped",
+        "zip_members_skipped",
+        "epub_spine_skipped",
+        "email_bad_messages",
+        "page_load_failed",
+    }
+)
+
+
+def content_loss_reasons(doc: Any) -> List[str]:
+    """The reader notes of *doc* that mean content was lost (:data:`CONTENT_LOSS_NOTES`), in order."""
+    import text_formats  # noqa: PLC0415 (the reader module is heavy; the hook is imported by light tools)
+
+    return [reason for reason in text_formats.lossy_reasons(doc) if reason in CONTENT_LOSS_NOTES]
+
+
+def content_loss_message(reasons: List[str]) -> str:
+    """The one message both entry points give for a document that lost content in reading."""
+    return (
+        "the file was read with content left out (" + ", ".join(reasons) + "); an incomplete read writes nothing (D13)"
+    )
+
+
 #: A line's `text_source` per record origin (D25).
 TEXT_SOURCE_FOR_ORIGIN = {"digital": "text-layer", "atr": "atr", "legacy": "legacy"}
 

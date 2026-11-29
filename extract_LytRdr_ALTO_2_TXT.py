@@ -358,15 +358,14 @@ def extract_single_page(args):
                 CHUNK_SIZE = CHUNK_SIZE // 2
 
                 if CHUNK_SIZE < MIN_CHUNK_SIZE:
-                    # Even the smallest viable chunk triggers OOM: the page keeps the ALTO's own
-                    # order, as the service keeps it (service/text_inference.py); the page used to
-                    # be skipped, its text lost (atrium-project#72).
+                    # Even the smallest viable chunk triggers OOM: the page fails, as the service's
+                    # request fails (LR_MIN_CHUNK_SIZE, effect `skipped`: D13, atrium-project#84).
+                    # Its text in the ALTO's own order is the alto-tools method's, run on purpose.
                     print(
                         f"{file_id}-{page_id}: OOM even at chunk size {CHUNK_SIZE * 2} (min={MIN_CHUNK_SIZE}); "
-                        "the page keeps the ALTO's reading order."
+                        "the page fails: LayoutReader could not order it (the ALTO order is the alto-tools method)."
                     )
-                    full_ordered_lines, full_ordered_boxes = list(lines), list(norm_boxes)
-                    break
+                    return False
 
                 print(f"OOM on {file_id}-{page_id}: retrying chunk at i={i} with reduced CHUNK_SIZE={CHUNK_SIZE}.")
                 # Do NOT advance i — retry the same position with smaller chunk.
@@ -426,6 +425,8 @@ def main(argv=None):
         config_dir=str(Path(__file__).resolve().parent / "setup"),
     )
     _logger.log_component("layoutlmv3")  # CC BY-NC-SA 4.0 attaches to LR outputs
+    # The reading order shaped the text: a parameter, under the service's key and value (/process).
+    _logger.set_parameter("reading_order", "layoutreader")
     _total_inputs = len(tasks)
 
     _doc_cfg = configparser.ConfigParser()

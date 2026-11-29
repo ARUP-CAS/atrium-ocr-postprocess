@@ -311,6 +311,16 @@ def test_an_alto_page_ordered_by_layoutreader_records_its_licence(tmp_path, monk
         with_layout.process_alto(str(xml), components=used)
     assert used == {"layoutlmv3"}
 
+    # No layout model: LayoutReader asked for is refused (501 `dependency_missing`) rather than
+    # answered in the ALTO order under its name (atrium-project#84); the ALTO order is asked for.
+    with pytest.raises(ti.IngestError) as refused:
+        _manager().process_alto(str(xml), components=set())
+    assert refused.value.code == "dependency_missing"
+    namespaced = tmp_path / "ns.xml"
+    namespaced.write_text(
+        xml.read_text(encoding="utf-8").replace("<alto>", '<alto xmlns="http://www.loc.gov/standards/alto/ns-v3#">'),
+        encoding="utf-8",
+    )
     document_order = set()
-    _manager().process_alto(str(xml), components=document_order)  # no layout model: document order
+    _manager().process_alto(str(namespaced), components=document_order, reading_order="alto")
     assert document_order == set()

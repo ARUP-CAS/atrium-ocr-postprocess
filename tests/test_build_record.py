@@ -423,3 +423,48 @@ def test_build_record_needs_a_doc_id():
 
 def test_info_lists_build_record():
     assert "/build_record" in client.get("/info").json()["endpoints"]
+
+
+# ── one build, two entry points (atrium-project#84) ─────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("fixture", "seed", "doc_id"),
+    [("scan.atr", SEED, None), ("table.digital-convert", None, "T-1"), ("rich.digital-convert", None, "R-1")],
+)
+def test_the_command_and_the_service_build_the_same_record(tmp_path, fixture, seed, doc_id):
+    """`build_record.py` and `POST /build_record` run the same `build()`: the same record, byte for
+    byte, and the same paradata but for the entry point's own `config` key (`command`/`endpoint`)."""
+    argv = [str(FIXTURES / f"{fixture}.docproc.json"), "--out-dir", str(tmp_path / "out")]
+    argv += ["--paradata-dir", str(tmp_path / "para")]
+    if seed is not None:
+        (tmp_path / "seed.json").write_text(json.dumps(seed), encoding="utf-8")
+        argv += ["--seed", str(tmp_path / "seed.json")]
+    else:
+        argv += ["--doc-id", doc_id]
+    assert build_record.main(argv, classify=_classify) == 0
+    (written,) = (tmp_path / "out").glob("*.document.json")
+    cli_record = json.loads(written.read_text(encoding="utf-8"))
+    (para,) = (tmp_path / "para").glob("*_ocr-postprocess.json")
+    cli = json.loads(para.read_text(encoding="utf-8"))
+
+    files = {"docproc": ("doc.docproc.json", (FIXTURES / f"{fixture}.docproc.json").read_bytes(), "application/json")}
+    data = {}
+    if seed is not None:
+        files["document_json"] = ("seed.json", (tmp_path / "seed.json").read_bytes(), "application/json")
+    else:
+        data["doc_id"] = doc_id
+    with patch("service.text_api.text_manager.classify_line_texts", create=True, side_effect=_classify):
+        response = client.post("/build_record", files=files, data=data)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["document_json"] == cli_record
+    service = body["paradata"]["paradataRecord"]
+    named = lambda entries: sorted((e["name"], e.get("sha512"), e.get("stored", True)) for e in entries)  # noqa: E731
+    assert named(cli["inputs"]) == named(service["inputs"]), "the same bytes in, by name and SHA-512"
+    assert named(cli["outputs"]) == named(service["outputs"]), "the same record out"
+    assert cli["parameters"] == service["parameters"]
+    assert {k: v for k, v in cli["config"].items() if k != "command"} == {
+        k: v for k, v in service["config"].items() if k != "endpoint"
+    }
+    assert cli["action_status"] == service["action_status"] == "completed"

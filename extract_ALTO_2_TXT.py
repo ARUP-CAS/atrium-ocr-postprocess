@@ -151,6 +151,8 @@ def main(argv=None) -> None:
     # alto_tools and FastText are "always" components in setup/para_config.txt, so the
     # paradata list them with their terms (Apache-2.0, CC BY-NC 4.0) without an
     # explicit log_component call for the alto-tools method.
+    # The reading order shaped the text: a parameter, under the service's key and value (/process).
+    _logger.set_parameter("reading_order", "alto")
     _total_inputs = len(tasks)
 
     # (#2) Always finalize, and record per-file successes/skips.

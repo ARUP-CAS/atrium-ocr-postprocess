@@ -236,8 +236,8 @@ or TXT per scan) becomes one multi-page document. Export metadata (`mets.xml`, `
 are ignored. When one page is exported in several formats (`page/0001.xml` and `alto/0001.xml`),
 the first of PAGE XML, ALTO, ABBYY, hOCR, DjVu, Tesseract TSV, TEI, JSON, … TXT is read and the others
 are counted. PDFs and nested containers are not read inside a bundle (a PDF is only read in its
-isolated process); a member that fails is skipped and named in the notes, and the document is
-`partial`. Page labels are the member paths relative to their common folder, without the extension
+isolated process); a member that fails is skipped and named in the notes, and the document fails
+(`content_lost`, below). Page labels are the member paths relative to their common folder, without the extension
 (`0001`, or `0001/2` for the second page of a multi-page member). Member names are never used as
 paths, so `../` entries cannot escape.
 
@@ -324,7 +324,10 @@ encoding used is reported per file. The stats stage decodes page files with the 
 
 Each file is processed on its own, and a failure costs only that file. It gets a row in
 `ingest_report.csv` with its reason code, a `skipped_files_detail` entry in paradata, and the run
-continues. A file that was read but may have lost text is `partial` (below): written and processed
+continues. A file read with content left out (records, rows, members, messages or pages skipped, a cell's
+text missing, repeated cells capped: `document_hook.CONTENT_LOSS_NOTES`) fails with `content_lost`, as the
+service's 422, so nothing of it is written (D13, atrium-project#84). A file whose text may only be altered
+(recovered XML, replaced or dropped characters, an unbalanced quote) is `partial` (below): written and processed
 downstream, its reasons listed. `--strict` (or `STRICT = true`) makes `text_split.py` exit 1 if any
 file failed or was read partially, and `extract_TEXT_2_TXT.py` exit 1 if a page or a document record
 failed; `--no-strict` overrides the config, and `run_pipeline.py` passes either flag through. A
@@ -346,8 +349,8 @@ Each of these keys is also an environment setting: `ATRIUM_TEXT_INGEST_<KEY>`, e
 malformed value stops the run or the service naming it. The service reports every cap's current value in
 `GET /info` (`limits`; `limits_meta` names the variable and where the value came from). A reader cap that
 used to be fixed is a setting too, not a config key: `ATRIUM_TEXT_INGEST_ODF_REPEAT_CAP` (100, the repeats of one
-ODS/ODT cell or row read). Past it the batch reads the file as `partial` (`sheet_repeat_capped`), and the service
-refuses it (422 `limit_exceeded`). A PDF page's text layer is judged on all its objects.
+ODS/ODT cell or row read). Past it the batch fails the file (`content_lost`, `sheet_repeat_capped` in its
+notes), and the service refuses it (422 `limit_exceeded`). A PDF page's text layer is judged on all its objects.
 
 XML is parsed without entity resolution, DTD loading or network access, and with libxml2's size and
 depth limits on. A document that declares entities is refused (`xml_entity_declaration`). Broken XML
@@ -382,16 +385,16 @@ full re-run over unchanged inputs skips them again, and a changed page is proces
 
 `ingest_report.csv`, one row per input file:
 
-| Column                                              | Content                                                                                             |
-|-----------------------------------------------------|-----------------------------------------------------------------------------------------------------|
-| `filename`, `doc_id`                                | the input file and its document id                                                                  |
-| `status`                                            | `ok`; `partial` (read, with a possible loss); `error` (refused or failed); `ignored` (not read, §4) |
-| `reason`                                            | `error`: the reason code; `partial`: the lossy notes, `;`-joined; `ignored`: why, in words          |
-| `kind`, `media_type`, `encoding`                    | the detected format (§1), its media type, the text encoding used                                    |
-| `pages`, `lines`, `chars`                           | counts of the pages written and their non-blank lines and characters                                |
-| `pages_no_text`, `pages_garbled`, `pages_ocr_layer` | pages without a text line; PDF pages whose text layer is `garbled` / `ocr`                          |
-| `origin`, `sha512`                                  | the origin resolved (§6), in the input's own spelling, and the file's SHA-512                       |
-| `notes`                                             | the reader's notes and the stage's own, `; `-joined                                                 |
+| Column                                              | Content                                                                                                                |
+|-----------------------------------------------------|------------------------------------------------------------------------------------------------------------------------|
+| `filename`, `doc_id`                                | the input file and its document id                                                                                     |
+| `status`                                            | `ok`; `partial` (read, text possibly altered); `error` (refused, failed or content left out); `ignored` (not read, §4) |
+| `reason`                                            | `error`: the reason code; `partial`: the lossy notes, `;`-joined; `ignored`: why, in words                             |
+| `kind`, `media_type`, `encoding`                    | the detected format (§1), its media type, the text encoding used                                                       |
+| `pages`, `lines`, `chars`                           | counts of the pages written and their non-blank lines and characters                                                   |
+| `pages_no_text`, `pages_garbled`, `pages_ocr_layer` | pages without a text line; PDF pages whose text layer is `garbled` / `ocr`                                             |
+| `origin`, `sha512`                                  | the origin resolved (§6), in the input's own spelling, and the file's SHA-512                                          |
+| `notes`                                             | the reader's notes and the stage's own, `; `-joined                                                                    |
 
 The lossy notes are `xml_recovered`, `decode_replacement`, `jsonl_bad_records=N`,
 `csv_unbalanced_quote` (a stray `"`: re-read without quoting), `tsv_bad_rows=N`,
@@ -462,7 +465,7 @@ it `decode:garbled` in its docproc (same thresholds, same letter evidence):
 |--------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `mojibake_cp1252`                    | at least 20% of a page's lines read like CP1250 Czech decoded as CP1252 (`sondì èíslo`). The confusion table is derived from the two codecs, as in digital-convert's `digital_to_json`; a line needs two misread characters or under 90% clean letters, a Czech letter both code pages share (á í ú ý š ž), no letter only Western text has (à ê û œ), and a clean CP1252 round trip, so French or Italian text is not flagged. Any kind; the note `mojibake_cp1252_pages=N` counts them |
 | `mirrored_text=N` / `rotated_text=N` | PDF: N text objects whose matrix (composed with its form XObjects) mirrors the text (a negative scale; 180° counts as mirrored) or turns it by more than about 1°                                                                                                                                                                                                                                                                                                                        |
-| `page_load_failed`                   | PDF: PDFium could not load the page (lossy: `partial`)                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `page_load_failed`                   | PDF: PDFium could not load the page (content left out: the document fails, `content_lost`)                                                                                                                                                                                                                                                                                                                                                                                               |
 | `overflow`                           | a continuation page of a block over `MAX_LINES_PER_PAGE`                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ## 6. Provenance: `source.origin`
@@ -527,9 +530,9 @@ from `LANGID_CONFIG` once at start-up; a malformed value fails the start. `KEEP_
 here as on the batch path, `STRICT` is batch-only, and the `DOCUMENT_SOURCE_ORIGIN` env var is not read. Errors
 name the reason code: `415` `unsupported_media_type` for a file of a kind this service does not read, `422` for a
 supported kind that cannot be read, a document without a single text line included (`no_text`), and `501` when a
-reader's optional dependency is not installed; the HTTP column of §4 lists them. A read with a possible loss, which
-the batch marks `partial`, answers 200 without saying so; `sheet_repeat_capped` and a ZIP member over
-`MAX_FILE_MB` are refused instead (422 `limit_exceeded`). A born-digital upload's lines accrete into the record
+reader's optional dependency is not installed; the HTTP column of §4 lists them. A read that left content out is
+refused as on the batch path (422 `content_lost`; `sheet_repeat_capped` and a ZIP member over `MAX_FILE_MB` as
+422 `limit_exceeded`); a read whose text may only be altered, which the batch marks `partial`, answers 200. A born-digital upload's lines accrete into the record
 sent as `document_json` (or under its deprecated name `document_record`) like any other's, with
 `text_source: text-layer`.
 

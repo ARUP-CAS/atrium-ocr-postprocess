@@ -1,5 +1,6 @@
 # Strategy — [atrium-project#84](https://github.com/ufal/atrium-project/issues/84) (doc-schema-v2): ocr-postprocess's part
 
+> _**Refreshed 2026-11-29**: Status — 11-29 (the command line aligned with the service once more, #20; the skill branch, #21; in review)._
 > _**Refreshed 2026-11-28**: Status — 11-28 (merged and released as `v2.0.0-beta`; the hub's lanes, the chain sample at the tags and `doc-schema-v2` next)._
 > _**Refreshed 2026-11-27 (evening)**: Status — 11-27 (evening) (ARÚP's answers on atrium-project#84, comment 7; the PR adjusted)._
 > _**Refreshed 2026-11-27**: Status — 11-27 (the non-A options of atrium-project#84 prepared, not pushed)._
@@ -19,7 +20,14 @@
 > issue existed), whose reader for "ATR's JSON or ALTO", D14 merge by decode verdict, `pages[].origin`,
 > `lines[].style.region` and `tables[]` are superseded below._
 
-**Status (2026-11-28)**: 🟢 **Released as `v2.0.0-beta` (`6008e0c`, 11-28): #19 squash-merged (`7eea714`, atrium-project#84's decisions 1, 3, 6) after the re-pin to the hub's `ff0a8ea` (`v1`), with the records and the batch run from the cluster (runner `b67f3ca`, the tag's code); the release run is green and the images are certified. Next, in the hub: the chain sample re-run at this tag, both E2E lanes on the `2.0.0-beta` images, and `doc-schema-v2`'s tag (motyc is asked on atrium-project#84). See the DEVLOG entry of 11-28.**
+**Status (2026-11-29)**: 🟡 **After the release, the command line aligned with the service once more on record 2.0 and
+paradata 3.0 (atrium-project#84, atrium-project#10): a read that left content out fails the document on both sides;
+LayoutReader out of memory or missing fails; `score_record.py` fails a record whose line the model cannot score whole,
+as the service does, and records `pages`; `/build_record` answers a build failure as a structured 500. In review: #20
+(`v2-beta-post` → `test`), then #21 (`agent-skill-v2-beta` → `agent-skill`); the `gh-pages` card deployed. No release
+in this round (a v2.0.1-beta to be proposed after the merges); `doc-schema-v2` waits for motyc on #84.**
+
+**Status (2026-11-28)**: 🟢 **Released as `v2.0.0-beta` (`6008e0c`, 11-28): #19 squash-merged (`7eea714`, atrium-project#84's decisions 1, 3, 6) after the re-pin to the hub's `ff0a8ea` (`v1`), with the records and the batch run from the cluster (runner `b67f3ca`, the tag's code); the release run is green and the images are certified. Next, in the hub: the chain sample re-run at this tag, both E2E lanes on the `2.0.0-beta` images, and `doc-schema-v2`'s tag (motyc is asked on atrium-project#84). See the DEVLOG entry of 11-28.** _(superseded 11-29: the alignment after the release)_
 
 **Status (2026-11-27, evening)**: 🟡 **ARÚP answered atrium-project#84 (comment 7). #19 is adjusted: keep-native is reverted, a forced office page takes the ATR's lines as a PDF page does (decision 3); the batch command lines keep settings and models in `config` and name every file they read or write as an `inputs`/`outputs` entry by name and SHA-512 (decision 1); the two LLM/LayoutReader engine strings name a local model, never its path. See the DEVLOG entry of 11-27 (evening).** _(superseded 11-28: merged and released)_
 

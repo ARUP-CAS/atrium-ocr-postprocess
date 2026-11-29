@@ -309,13 +309,28 @@ def test_the_record_is_written_before_the_pages_are_swapped_in(workdir, monkeypa
 
 
 def test_a_lossy_read_is_partial_and_counts_for_strict(workdir, monkeypatch):
+    """Text that may be altered (recovered XML) is `partial`: processed, and counted by --strict."""
+    _config(workdir, monkeypatch)
+    inp, out = workdir / "in", workdir / "out"
+    (inp / "r.xml").write_text("<doc><p>dobrý den</p><p>unclosed</doc>", encoding="utf-8")
+    assert text_split.main([str(inp), str(out)]) == 0
+    row = _report(out)["r.xml"]
+    assert (row["status"], row["reason"]) == ("partial", "xml_recovered")
+    assert (out / "r" / "r-1.txt").exists()  # partial documents are processed downstream
+    assert text_split.main([str(inp), str(out), "--strict"]) == 1
+
+
+def test_a_read_that_left_content_out_fails_the_document(workdir, monkeypatch):
+    """D13 (atrium-project#84), as the service's 422 `content_lost`: a JSONL record that cannot be
+    read is content left out, so the document writes no record and no pages."""
     _config(workdir, monkeypatch)
     inp, out = workdir / "in", workdir / "out"
     (inp / "r.jsonl").write_text('{"text": "dobrý"}\n{broken\n{"text": "den"}\n', encoding="utf-8")
     assert text_split.main([str(inp), str(out)]) == 0
     row = _report(out)["r.jsonl"]
-    assert (row["status"], row["reason"]) == ("partial", "jsonl_bad_records")
-    assert (out / "r" / "r-1.txt").exists()  # partial documents are processed downstream
+    assert (row["status"], row["reason"]) == ("error", "content_lost")
+    assert "jsonl_bad_records" in row["notes"]
+    assert not (out / "r").exists()
     assert text_split.main([str(inp), str(out), "--strict"]) == 1
 
 

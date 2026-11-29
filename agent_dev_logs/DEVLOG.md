@@ -2302,3 +2302,30 @@ Documentation only; no code, test or configuration change.
   re-run at this tag, since its paradata name #84's PR heads; `doc-schema-v2`'s tag, asked of motyc on
   atrium-project#84.
 * Logs only; not pushed.
+
+## 2026-11-28 (later) — atrium-project#84 / #10: one rule for both entry points (record 2.0, paradata 3.0)
+
+* **Asked (K4TEL):** after the release, the command line and the service aligned once more on record 2.0 and
+  paradata 3.0; `agent-skill` aligned with `test`.
+* **Changed:**
+  * A read that left content out fails the document on both sides (`content_lost`, D13): `text_split.py` used to
+    write it as `partial`, the service passed all but two such reads as 200. The rule is
+    `document_hook.CONTENT_LOSS_NOTES`, not `text_formats.py`, which atrium-digital-convert vendors by pin.
+    Text that may only be altered (recovered XML, replaced characters) stays `partial`.
+  * LayoutReader: out of memory fails the page in the batch, as it fails the call; asked for and not installed, the
+    service answers 501 `dependency_missing` instead of the ALTO order under LayoutReader's name. The batch
+    extractors record `parameters.reading_order`, as `/process` does.
+  * `/process`: a record write it cannot attribute to a page (a multi-page ALTO, a JSON or text upload without
+    `page` with a multi-page record) is refused, 422 `unattributable_pages` (a log warning and a 200 before); its
+    paradata name the task type it ran, not `sniff`.
+  * `score_record.py`: a `ContentLimitError` fails that record and the paradata are still written; `pages` is a
+    parameter on both sides; the record read is named when nothing was written, as the service names it.
+  * `/build_record`: a `RuntimeError` is a named 500 (`build_failed`), as the command line's failed paradata.
+* **Tests:** a `build_record` parity test (three docprocs: the record byte-equal, inputs, outputs, parameters and
+  config but the entry-point key); the stale out-of-memory parity test now pins the failure; `text_split`,
+  `/process` and LayoutReader tests follow the rules. Full suite green; coverage 78.8 % (floor 61).
+* **Left as is:** the service's `MAX_PAGES`/`MAX_LINES_PER_PAGE` bound one request's cost; the batch has none (a
+  documented entry-point difference).
+* **Pushed (11-29):** #20 (`v2-beta-post` → `test`) and #21 (`agent-skill-v2-beta` → `agent-skill`), with the hub's
+  atrium-project#96 (atrium-project#84); #21 got a follow-up commit for the deletions the first one missed and
+  ocr-postprocess's 12 sample files. The `gh-pages` card is deployed. CI: checks green on the first commits.
