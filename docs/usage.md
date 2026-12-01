@@ -99,7 +99,11 @@ With AMČR's seed instead of `--doc-id` (`--seed seed.json`: `doc_id`, `source.s
 record carries the identity of the original. The record holds `source` (the seed's identity, `origin`,
 `page_count`, `language`), a `pages[]` row for every page of the original (`content_status`, the canvas), `lines[]`
 from 1 per page in docproc's reading order (each with its `block`, `text_source` and `bbox_precision`) and
-`content.text`. Every line and page is then scored with the models of `score_record.py`, and the document passes
+`content.text`, whose passages follow the blocks: a block's lines on consecutive lines, a blank line between
+blocks and between pages. Every block needs an integer `readingOrder`, or the build fails (`invalid_docproc`). A
+table without a `cellGrid` gives its rows from its `content`, an HTML table or a pipe table, one line per row with
+its cells joined by a tab, as a grid does; markup that yields no row fails the build. Every line and page is then
+scored with the models of `score_record.py`, and the document passes
 run over the whole record, as in the batch pipeline.
 
 **A mixed document.** When digital-convert found pages that need the ATR, the whole document went through the ATR,

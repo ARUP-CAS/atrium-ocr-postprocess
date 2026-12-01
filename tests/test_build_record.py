@@ -7,6 +7,9 @@ under `tests/fixtures/docproc/` are:
 * `scan.atr.docproc.json`: hand-written in the ATR's shape (#84 comment 1; valid against the actual
   schema): blocks with `content` and a box, no block `lines[]`, a table with a `cellGrid`, a figure,
   and a third page routed `empty`;
+* `tables.atr.docproc.json`: hand-written the same way (#14): two pages, each with text blocks and a
+  table without a `cellGrid`, given as HTML on page 1 (on one line) and as a pipe table on page 2,
+  whose blocks are listed out of reading order;
 * `table.digital-convert.docproc.json`, `rich.digital-convert.docproc.json`,
   `garbled.digital-convert.docproc.json`: written by digital-convert from its fixture PDF and DOCX
   (the ATRIUM proposal schema: block `lines[]`, the page verdict). The garbled one has a page that
@@ -150,6 +153,120 @@ def test_a_docproc_of_another_major_is_refused(version):
     assert info.value.reason == "invalid_docproc"
 
 
+@pytest.mark.parametrize(
+    "value, stated",
+    [
+        (None, "is null"),
+        ("missing", "is missing"),
+        (True, "True is not an integer"),
+        ("1", "'1' is not an integer"),
+        (1.5, "1.5 is not an integer"),
+    ],
+)
+def test_a_block_without_an_integer_reading_order_fails_the_build(value, stated):
+    """#14: the schema requires `readingOrder` on every block. A missing one used to sort first, a
+    `null` one to raise TypeError, and a bool, a string or a fraction to be read as a number."""
+    data = _docproc("scan.atr")
+    block = data["pages"][0]["blocks"][1]
+    if value == "missing":
+        del block["readingOrder"]
+    else:
+        block["readingOrder"] = value
+    with pytest.raises(DocprocError) as info:
+        read_docproc(data)
+    assert info.value.reason == "invalid_docproc"
+    assert f"page 1 block p1-b1: readingOrder {stated}" in str(info.value)
+
+
+def test_a_whole_number_reading_order_is_its_integer():
+    data = _docproc("scan.atr")
+    data["pages"][0]["blocks"][1]["readingOrder"] = 1.0  # JSON Schema's integer
+    assert [block.reading_order for block in read_docproc(data).pages[1].blocks] == [0, 1, 2, 3]
+
+
+def test_a_table_without_a_grid_gives_one_line_per_row_of_its_html():
+    """#14: an HTML table's rows, its cells joined by a tab as for a `cellGrid`: header cells, entities,
+    inline tags and a `<br>` read as text; a `colspan` cell is one cell. The rows have the table's box.
+    The HTML is one line, but the table has four rows: not one unit (rule 5)."""
+    page = read_docproc(_docproc("tables.atr")).pages[1]
+    table = [line for line in page.lines if line.block == "p1-b2"]
+    assert [line.text for line in table] == [
+        "Sonda\tHloubka\tNálezy",
+        "S1\t40 cm\tkeramika & zvířecí kosti",
+        "S2\t65 cm\tmince (2 ks)",
+        "Celkem 3 druhy nálezů",
+    ]
+    assert {(line.bbox_precision, tuple(line.bbox), line.unit) for line in table} == {
+        ("derived", (72.0, 160.0, 520.0, 260.0), None)
+    }
+
+
+def test_a_table_without_a_grid_gives_one_line_per_row_of_its_pipe_table():
+    """#14: the separator row is dropped and an escaped pipe stays in its cell; the blocks are read in
+    `readingOrder`, not in the order the page lists them."""
+    page = read_docproc(_docproc("tables.atr")).pages[2]
+    assert [(line.block, line.text, line.unit) for line in page.lines] == [
+        ("p2-b0", "Tabulka 2 shrnuje vrstvy sondy S1.", "block"),
+        ("p2-b1", "Vrstva\tMocnost", None),
+        ("p2-b1", "Ornice\t30 cm", None),
+        ("p2-b1", "Hlína | písek\t55 cm", None),
+        ("p2-b2", "Nálezy jsou uloženy v depozitáři.", "block"),
+    ]
+
+
+@pytest.mark.parametrize("grid", [None, {"rows": []}, {"rows": [{"cells": [{"text": ""}]}]}])
+def test_a_table_whose_grid_gives_no_row_reads_its_content_as_the_grid_would(grid):
+    """scan.atr's table also gives its rows as a pipe table: without a usable grid, the same lines."""
+    data = _docproc("scan.atr")
+    table = data["pages"][0]["blocks"][3]
+    if grid is None:
+        del table["cellGrid"]
+    else:
+        table["cellGrid"] = grid
+    lines = [line for line in read_docproc(data).pages[1].lines if line.block == "p1-b3"]
+    assert [(line.text, line.bbox_precision, line.unit) for line in lines] == [
+        ("Sonda\tNálezy", "derived", None),
+        ("S1\tkeramika", "derived", None),
+    ]
+
+
+@pytest.mark.parametrize(
+    "content, lines",
+    [
+        ("Sonda\tNálezy\nS1\tkeramika", [("Sonda\tNálezy", None), ("S1\tkeramika", None)]),
+        ("Sonda S1, keramika", [("Sonda S1, keramika", "block")]),
+    ],
+)
+def test_a_table_of_plain_lines_keeps_them(content, lines):
+    data = _docproc("scan.atr")
+    table = data["pages"][0]["blocks"][3]
+    del table["cellGrid"]
+    table["content"] = content
+    read = [line for line in read_docproc(data).pages[1].lines if line.block == "p1-b3"]
+    assert [(line.text, line.unit) for line in read] == lines
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "<table></table>",
+        "<table><caption>Nálezy</caption></table>",
+        "<tr>Sonda S1</tr>",
+        "|---|:---:|",
+    ],
+)
+def test_table_markup_that_gives_no_row_with_a_cell_fails_the_build(content):
+    """#14: the markup would reach the record as text, or the table would vanish without a word."""
+    data = _docproc("scan.atr")
+    table = data["pages"][0]["blocks"][3]
+    del table["cellGrid"]
+    table["content"] = content
+    with pytest.raises(DocprocError) as info:
+        read_docproc(data)
+    assert info.value.reason == "invalid_docproc"
+    assert "page 1 block p1-b3: the table's" in str(info.value)
+
+
 # ── the builder ────────────────────────────────────────────────────────────────────────────────
 
 
@@ -178,7 +295,12 @@ def test_the_record_is_built_from_the_atrs_docproc_and_the_seed(tmp_path):
         ("2", 1, "p2-b0"),
     ], "from 1 per page, in reading order"
     assert {(row["text_source"], row["bbox_precision"]) for row in record["lines"]} == {("atr", "derived")}
-    assert record["content"]["text"].splitlines()[0] == "Zpráva o archeologickém výzkumu"
+    assert record["content"]["text"] == (
+        "Zpráva o archeologickém výzkumu\n\n"
+        "Sonda S1 byla vyhloubena u severní hradby.\nV hloubce 40 cm se objevila kulturní vrstva.\n\n"
+        "Sonda\tNálezy\nS1\tkeramika\n\n"
+        "Nálezy jsou uloženy v depozitáři."
+    ), "a block's lines on consecutive lines, a blank line between blocks and between pages (#14)"
     assert not any("categ" in row for row in record["lines"]), "not scored without a classifier"
     assert "assembled" not in record and "provenance" not in record
 
@@ -191,6 +313,38 @@ def test_the_record_is_built_from_the_atrs_docproc_and_the_seed(tmp_path):
     assert output["name"] == "atrium/document-json"
     assert {"source", "pages", "lines", "content"} <= set(output["record_fields"])
     assert run.record["parameters"] == {"docproc_version": "1.0", "scored": False}
+
+
+def test_content_text_puts_a_blank_line_between_blocks_and_between_pages(tmp_path):
+    """#14 task 3: the lines of one block on consecutive lines, a blank line between blocks and between
+    pages, so the passages survive for the enrichment steps. A table's rows are its block's lines."""
+    record = json.loads(build_record.build(_bytes(_docproc("tables.atr")), str(tmp_path), seed=SEED).data)
+    validate_document(record)
+    assert record["content"]["text"] == (
+        "Přehled nálezů ze sond\n\n"
+        "Sondy S1 a S2 byly založeny u jižní brány.\nNálezy shrnuje tabulka 1.\n\n"
+        "Sonda\tHloubka\tNálezy\nS1\t40 cm\tkeramika & zvířecí kosti\nS2\t65 cm\tmince (2 ks)\n"
+        "Celkem 3 druhy nálezů\n\n"
+        "Tabulka 2 shrnuje vrstvy sondy S1.\n\n"
+        "Vrstva\tMocnost\nOrnice\t30 cm\nHlína | písek\t55 cm\n\n"
+        "Nálezy jsou uloženy v depozitáři."
+    )
+    assert [(row["page"], row["line"], row["block"]) for row in record["lines"]][7:] == [
+        ("2", 1, "p2-b0"),
+        ("2", 2, "p2-b1"),
+        ("2", 3, "p2-b1"),
+        ("2", 4, "p2-b1"),
+        ("2", 5, "p2-b2"),
+    ], "the lines keep their pages and blocks; only content.text gains the separators"
+
+
+def test_a_record_without_lines_has_no_text(tmp_path):
+    data = _docproc("scan.atr")
+    for page in data["pages"]:
+        page["blocks"] = [block for block in page["blocks"] if block["type"] == "figure"]
+    record = json.loads(build_record.build(_bytes(data), str(tmp_path), seed=SEED).data)
+    validate_document(record)
+    assert record["content"] == {"text": None} and "lines" not in record
 
 
 def test_every_line_is_scored_and_an_empty_page_gets_no_score(tmp_path):
@@ -405,6 +559,8 @@ def test_build_record_scores_with_the_common_model():
         ("garbled.digital-convert", None, "needs_atr"),
         ("scan.atr", lambda d: d.update(pages=d["pages"][:1]), "unread_pages"),
         ("scan.atr", lambda d: d.update(version="2.0"), "invalid_docproc"),
+        ("scan.atr", lambda d: d["pages"][0]["blocks"][1].update(readingOrder=None), "invalid_docproc"),
+        ("tables.atr", lambda d: d["pages"][0]["blocks"][2].update(content="<table></table>"), "invalid_docproc"),
     ],
 )
 def test_a_docproc_the_builder_cannot_complete_is_422(name, change, cause):
@@ -414,6 +570,30 @@ def test_a_docproc_the_builder_cannot_complete_is_422(name, change, cause):
     response = _post(data, score="false")
     assert response.status_code == 422, response.text
     assert response.json()["cause"] == cause
+
+
+def test_a_content_limit_fails_the_call_as_422_not_500():
+    """D13 (atrium-project#84): a limit that trims, skips or stops content (`ContentLimitError`, a
+    `RuntimeError`) is the shared 422 `limit_exceeded`; it used to fall into the 500 `build_failed`."""
+    from atrium_limits import ContentLimitError
+
+    def refuse(*args, **kwargs):
+        raise ContentLimitError("PPL_MAX_TOKENS", "stopped", count=1, detail="a line over the window")
+
+    with patch("service.text_api.build_record", side_effect=refuse):
+        response = _post(_docproc("scan.atr"), score="false")
+    assert response.status_code == 422, response.text
+    assert response.json()["reason"] == "limit_exceeded"
+
+
+def test_a_seed_that_fails_the_record_schema_is_422_invalid_record():
+    """A seed the builder can read but the record schema refuses (here a SHA-512 that is not one) was a
+    500 from the final validation (atrium-project#67 R1)."""
+    seed = json.loads(json.dumps(SEED))
+    seed["source"]["sha512"] = "not-a-digest"
+    response = _post(_docproc("scan.atr"), seed=seed, score="false")
+    assert response.status_code == 422, response.text
+    assert response.json()["reason"] == "invalid_record"
 
 
 def test_build_record_needs_a_doc_id():
@@ -430,7 +610,12 @@ def test_info_lists_build_record():
 
 @pytest.mark.parametrize(
     ("fixture", "seed", "doc_id"),
-    [("scan.atr", SEED, None), ("table.digital-convert", None, "T-1"), ("rich.digital-convert", None, "R-1")],
+    [
+        ("scan.atr", SEED, None),
+        ("tables.atr", SEED, None),
+        ("table.digital-convert", None, "T-1"),
+        ("rich.digital-convert", None, "R-1"),
+    ],
 )
 def test_the_command_and_the_service_build_the_same_record(tmp_path, fixture, seed, doc_id):
     """`build_record.py` and `POST /build_record` run the same `build()`: the same record, byte for

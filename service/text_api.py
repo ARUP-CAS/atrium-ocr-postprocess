@@ -26,6 +26,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Set, Union
 
+import jsonschema
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -1203,7 +1204,9 @@ async def process_document(
         result["paradata"] = _run_action(para_logger)
         return JSONResponse(content=_record_names(result))
 
-    except (HTTPException, LimitExceeded):
+    except (HTTPException, LimitExceeded, ContentLimitError):
+        # A content limit that trims, skips or stops fails the call with the shared handler's 422
+        # `limit_exceeded` (D13), not a 500 "Processing failed".
         raise
     except Exception as exc:
         import traceback
@@ -1410,8 +1413,16 @@ async def build_record_endpoint(
             )
         except DocprocError as exc:
             raise AtriumHTTPError(422, str(exc), cause=exc.reason) from exc
+        except jsonschema.ValidationError as exc:
+            # A seed or record that does not pass the record schema: the caller's record, a 422
+            # `invalid_record`, not a 500 (atrium-project#67 R1).
+            raise AtriumHTTPError(
+                422, f"The record does not pass the record schema: {exc.message}", reason="invalid_record"
+            ) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except ContentLimitError:
+            raise  # 422 `limit_exceeded` from the shared handler (D13); a RuntimeError, so caught first
         except RuntimeError as exc:
             # The command line's third failure (build_record.py: failed paradata, exit 1), e.g. a
             # classifier that answered a different number of lines: a named 500, not a bare one.

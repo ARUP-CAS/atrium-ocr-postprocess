@@ -1,0 +1,114 @@
+{
+  "version": "1.0",
+  "pipeline": "pipeline-e2e",
+  "processedAt": "2026-11-30T09:00:00Z",
+  "sourceFormat": "pdf-scanned",
+  "documentLanguage": "cs",
+  "pages": [
+    {
+      "pageNumber": 1,
+      "width": 595.0,
+      "height": 842.0,
+      "coordinateUnit": "pt",
+      "blocks": [
+        {
+          "id": "p1-b0",
+          "type": "heading",
+          "bbox": [
+            72.0,
+            60.0,
+            380.0,
+            80.0
+          ],
+          "readingOrder": 0,
+          "content": "Přehled nálezů ze sond",
+          "level": 1
+        },
+        {
+          "id": "p1-b1",
+          "type": "text",
+          "bbox": [
+            72.0,
+            100.0,
+            520.0,
+            140.0
+          ],
+          "readingOrder": 1,
+          "content": "Sondy S1 a S2 byly založeny u jižní brány.\nNálezy shrnuje tabulka 1."
+        },
+        {
+          "id": "p1-b2",
+          "type": "table",
+          "bbox": [
+            72.0,
+            160.0,
+            520.0,
+            260.0
+          ],
+          "readingOrder": 2,
+          "content": "<table><thead><tr><th>Sonda</th><th>Hloubka</th><th>Nálezy</th></tr></thead><tbody><tr><td>S1</td><td>40&nbsp;cm</td><td>keramika &amp; <b>zvířecí kosti</b></td></tr><tr><td>S2</td><td>65 cm</td><td>mince<br>(2 ks)</td></tr><tr><td colspan=\"3\">Celkem 3 druhy nálezů</td></tr></tbody></table>"
+        }
+      ]
+    },
+    {
+      "pageNumber": 2,
+      "width": 595.0,
+      "height": 842.0,
+      "coordinateUnit": "pt",
+      "blocks": [
+        {
+          "id": "p2-b2",
+          "type": "text",
+          "bbox": [
+            72.0,
+            200.0,
+            520.0,
+            220.0
+          ],
+          "readingOrder": 2,
+          "content": "Nálezy jsou uloženy v depozitáři."
+        },
+        {
+          "id": "p2-b0",
+          "type": "text",
+          "bbox": [
+            72.0,
+            60.0,
+            520.0,
+            80.0
+          ],
+          "readingOrder": 0,
+          "content": "Tabulka 2 shrnuje vrstvy sondy S1."
+        },
+        {
+          "id": "p2-b1",
+          "type": "table",
+          "bbox": [
+            72.0,
+            100.0,
+            520.0,
+            180.0
+          ],
+          "readingOrder": 1,
+          "content": "| Vrstva | Mocnost |\n|:-------|-------:|\n| Ornice | 30 cm |\n| Hlína \\| písek | 55 cm |"
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "routing": {
+      "pages": [
+        {
+          "page": 1,
+          "route": "atr",
+          "text_layer": false
+        },
+        {
+          "page": 2,
+          "route": "atr",
+          "text_layer": false
+        }
+      ]
+    }
+  }
+}

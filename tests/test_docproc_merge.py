@@ -283,6 +283,21 @@ def test_the_mixed_record_is_valid_and_complete(tmp_path):
     assert "S1  M 1:50" in record["content"]["text"]
 
 
+def test_the_mixed_records_text_has_a_blank_line_between_blocks_and_between_pages(tmp_path):
+    """#14 task 3 on a merged document: a passage is an ATR block, so the text layer's heading and
+    paragraph, both linked to `p1-b0`, stay on consecutive lines; the figure's OCR child is a passage."""
+    record = json.loads(_build(tmp_path).data)
+    assert record["content"]["text"] == (
+        "Zpráva o výzkumu\nSonda S1 byla vyhloubena u severní hradby.\nV hloubce 40 cm se objevila kulturní vrstva.\n\n"
+        "1\n\n"
+        "Nálezy jsou uloženy v depozitáři.\nInventární čísla 12–48.\n\n"
+        "Podpis vedoucího výzkumu\n\n"
+        "Obr. 1 ukazuje plán sondy.\n\n"
+        "S1  M 1:50\n\n"
+        "Obr. 1: Plán sondy S1"
+    )
+
+
 def test_the_paradata_name_digital_converts_docproc_as_not_stored(tmp_path):
     run = ParadataLogger(program="ocr-postprocess", config={}, paradata_dir=None)
     _build(tmp_path, logger=run)

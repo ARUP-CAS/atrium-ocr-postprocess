@@ -47,7 +47,7 @@ Inputs for the other two methods — same fictional world, new ids so nothing cl
   ingest_report.csv/pages_report.csv), PAGE_TXT_TEXT/ (classify-ready text) and DOC_LINES_TEXT/
   (per-document line tables), with the stats CSV `text_stats.csv` (`[EXTRACT].INPUT_CSV_TEXT`) — not committed.
 
-Records and paradata of this version (paradata 3.0, `tool_version` in each file):
+Records and paradata made with v2.0.0-beta (paradata 3.0, `tool_version` in each file):
 - RECORD/ — the records `build_record.py` builds from the docproc fixtures in `tests/fixtures/docproc/`, the AMČR
   pilot's route: CTX000000001 from the ATR's docproc (`scan.atr`), CTX000000002 from digital-convert's
   (`rich.digital-convert`), CTX000000003 from a mixed document (`mixed.atr` with `mixed.digital-convert`).
@@ -55,6 +55,9 @@ Records and paradata of this version (paradata 3.0, `tool_version` in each file)
   The files are as the tool wrote them; the whitespace hooks leave them alone, so the SHA-512s still match.
 - paradata/batch/ — the stage logs and the merged run summary (`*_pipeline-run.json`) of one batch pipeline run over
   ALTO/ (LayoutReader), written to a scratch folder so that the committed outputs below stay as they are.
+
+A run of v2.0.1-beta or later differs from them in two ways: `content.text` has a blank line between blocks and
+between pages, and a paradata file is named `<run_id>-<8 hex>_<program>.json`.
 
 Directory roles mirror the batch pipeline: ALTO/ (source) -> PAGE_ALTO/ (page splits) -> PAGE_TXT* (text
 extraction) -> DOC_LINE_CATEG*, DOC_LINE_STATS* (classification + aggregation). The *_gpt variants correspond to the distilgpt2

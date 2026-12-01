@@ -1,5 +1,7 @@
 # Strategy — [atrium-project#84](https://github.com/ufal/atrium-project/issues/84) (doc-schema-v2): ocr-postprocess's part
 
+> _**Refreshed 2026-11-30** (Status — 11-30: fail-fast fixes and the paradata file names, for v2.0.1-beta)._
+>
 > _**Refreshed 2026-11-29**: Status — 11-29 (the command line aligned with the service once more, #20; the skill branch, #21; in review)._
 > _**Refreshed 2026-11-28**: Status — 11-28 (merged and released as `v2.0.0-beta`; the hub's lanes, the chain sample at the tags and `doc-schema-v2` next)._
 > _**Refreshed 2026-11-27 (evening)**: Status — 11-27 (evening) (ARÚP's answers on atrium-project#84, comment 7; the PR adjusted)._
@@ -19,6 +21,8 @@
 > This file is the repository's slice only; its 11-11 version (written before the
 > issue existed), whose reader for "ATR's JSON or ALTO", D14 merge by decode verdict, `pages[].origin`,
 > `lines[].style.region` and `tables[]` are superseded below._
+
+**Status (2026-11-30)**: 🟡 **Prepared for v2.0.1-beta (not pushed): `/build_record` answers 422 for a content limit and for a seed that fails the record schema; `/process` re-raises a content limit; the batch run exits 1 when a requested record is not written; paradata file names with a fragment of the run id. See "Status — 11-30".**
 
 **Status (2026-11-29)**: 🟡 **After the release, the command line aligned with the service once more on record 2.0 and
 paradata 3.0 (atrium-project#84, atrium-project#10): a read that left content out fails the document on both sides;
@@ -263,6 +267,19 @@ atrium-project#84 round 8 (comment 3's update): `forms` gone, decode verdicts ap
   and `cellGrid` today, and #14 would read the links. Waits on aiscr-docs-pipeline#17 (hub Q24).
 - **aiscr-docs-pipeline#3** (this step) still describes ALTO: a question for the meeting.
 - **The tag:** after the pilot run on the cluster (AMČR's storage contract, 11-19).
+
+## Status — 11-30: fail-fast and file names (v2.0.1-beta)
+
+- `service/text_api.py`: `/build_record` turns a `jsonschema.ValidationError` of the seeded record into 422
+  `invalid_record` and lets `ContentLimitError` reach the shared handler (422 `limit_exceeded`), both 500 before;
+  `/process` re-raises `HTTPException`, `LimitExceeded` and `ContentLimitError` instead of wrapping them.
+- `run_pipeline.py`: `_collect_document_json_output` says whether it wrote; a record asked for with
+  `--document-json-out` and not written fails the run (exit 1), also when no paradata were collected.
+- Tests: `test_a_content_limit_fails_the_call_as_422_not_500`, `test_a_seed_that_fails_the_record_schema_is_422_invalid_record`
+  (`tests/test_build_record.py`), `test_a_record_asked_for_and_not_written_fails_the_run`,
+  `test_the_record_collector_says_whether_it_wrote` (`tests/test_batch_integrity.py`); each fails on the old code.
+- `atrium_paradata.py`: the hub's copy with `file_stem` (`<run_id>-<8 hex>_<program>.json`); `docs/reference/paradata.md`.
+- Not changed: the merged summary's name (`<run_id>_pipeline-run.json`), the runner's own file.
 
 ## Depends on
 

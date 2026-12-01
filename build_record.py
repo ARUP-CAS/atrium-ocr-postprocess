@@ -20,7 +20,8 @@ the only scorer of its lines. One run, one action:
   * `lines[]`: from 1 per page in docproc's reading order, each with its docproc `block`, its
     `text_source` (`text-layer`, `atr`) and `bbox_precision`, and `unit: block` for a block scored as
     one unit (`docproc.py`; D18 rule 5);
-  * `content.text`: the lines in reading order (H8);
+  * `content.text`: the lines in reading order (H8), a line break between the lines of one block and a
+    blank line between blocks and between pages, so the passages survive for the enrichment steps;
   * the scores (unless `--no-score`): every line's `categ`, `quality_score`, `lang`, each page's
     `quality_score`, `quality_band`, and `quality_summary`, with the one model and band scheme
     `/score_record` uses, then the batch's document passes (D18 rules 1–4; an empty page has no score,
@@ -96,6 +97,21 @@ def _line_rows(document: ReadDocument) -> List[Dict[str, Any]]:
                 row["unit"] = line.unit
             rows.append(row)
     return rows
+
+
+def _content_text(lines: List[Dict[str, Any]]) -> Optional[str]:
+    """`content.text` from the record's lines (H8): the lines of one block joined by a line break, the
+    blocks and the pages by a blank line. A block's lines are consecutive in reading order, a mixed
+    document's too (`docproc_merge.py` links each kept line to an ATR block), so a new `page` or `block`
+    starts a passage. None when there is no line."""
+    passages: List[List[str]] = []
+    previous = None
+    for row in lines:
+        if (row["page"], row["block"]) != previous:
+            passages.append([])
+            previous = (row["page"], row["block"])
+        passages[-1].append(row["text"])
+    return "\n\n".join("\n".join(passage) for passage in passages) or None
 
 
 def _page_rows(document: ReadDocument, lines: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -212,7 +228,7 @@ def build(
         if lines:
             record.merge_block("lines", lines)
             record.assert_fields_survived("lines", lines)
-        record.set_block("content", {"text": "\n".join(row["text"] for row in lines) or None})
+        record.set_block("content", {"text": _content_text(lines)})
         _set_quality_summary(record)
         validate_document(record.to_dict())
         path = record.finalize(document_path(out_dir, doc_id))

@@ -231,6 +231,63 @@ def test_a_pipeline_that_aborted_after_a_finished_stage_exits_nonzero(pipeline, 
     assert "merged 1 logged stage" in out, "the paradata of the stage that finished is still merged"
 
 
+def test_a_record_asked_for_and_not_written_fails_the_run(pipeline, tmp_path, monkeypatch, capsys):
+    """D13: `--document-json-out` names a record no stage wrote. Every stage exited 0, and the run
+    used to exit 0 too, with only a line on stderr."""
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(run_pipeline, "_single_input_doc_id", lambda *a: "CTX000000001")
+    monkeypatch.setattr(run_pipeline, "_prepare_document_json_bridge", lambda *a: scratch)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_pipeline.py",
+            "--paradata-dir",
+            str(tmp_path / "para"),
+            "--document-json-out",
+            str(tmp_path / "out" / "record.json"),
+        ],
+    )
+    pipeline(lambda name: [])
+    assert run_pipeline.main() == 1
+    assert "was not written" in capsys.readouterr().err
+    assert not (tmp_path / "out" / "record.json").exists()
+
+
+def test_a_record_asked_for_from_a_folder_without_one_input_is_refused(pipeline, tmp_path, monkeypatch, capsys):
+    """D13: `--document-json-out` with an input folder that does not hold exactly one file cannot give the
+    record. The run used to run every stage, skip the record with a line on stderr and exit 0; now it
+    refuses before any stage runs (exit 2)."""
+    ran = []
+    monkeypatch.setattr(run_pipeline, "_single_input_doc_id", lambda *a: None)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_pipeline.py",
+            "--paradata-dir",
+            str(tmp_path / "para"),
+            "--document-json-out",
+            str(tmp_path / "out" / "record.json"),
+        ],
+    )
+    pipeline(lambda name: ran.append(name) or [])
+    monkeypatch.setattr(run_pipeline, "_run_stage", lambda name, cmd, paradata_dir: ran.append(name) or [])
+    assert run_pipeline.main() == 2
+    assert ran == [], "no stage runs when the record asked for cannot be built"
+    assert "exactly one input file" in capsys.readouterr().err
+    assert not (tmp_path / "out" / "record.json").exists()
+
+
+def test_the_record_collector_says_whether_it_wrote(tmp_path):
+    from run_pipeline import _collect_document_json_output
+
+    assert _collect_document_json_output(tmp_path, "X-1", str(tmp_path / "out.json")) is False
+    (tmp_path / "X-1.document.json").write_text("{}", encoding="utf-8")
+    assert _collect_document_json_output(tmp_path, "X-1", str(tmp_path / "out.json")) is True
+
+
 def test_a_pipeline_whose_first_stage_failed_exits_nonzero(tmp_path, monkeypatch):
     for name in ("LANGID_CONFIG", "LANGID_TEXT_DIR", "DOCUMENT_JSON_DIR"):
         monkeypatch.setenv(name, "x")

@@ -2351,3 +2351,46 @@ Documentation only; no code, test or configuration change.
   and format clean; the sets regenerate unchanged.
 * **Left as is:** `decision_client.py` (byte-identical); `categ` and `quality_score` rule-owned and frozen (D18).
 * **Not pushed;** no release. The files and the rewritten issue body delivered for review.
+
+## 2026-11-30 — #14 part 1; atrium-project#84 fail-fast and file names; #16, #67, #83, #14 (hub)
+
+* **#14, part 1:** tables without `cellGrid` read from their HTML or pipe-table `content` (`_HtmlTable`,
+  `_pipe_cells`, `_table_content_rows`, `_grid_rows`); `content.text` with a blank line between blocks and between
+  pages (`build_record._content_text`); a block without an integer `readingOrder` fails the build by name; fixture
+  `tests/fixtures/docproc/tables.atr.docproc.json`; reader docs in `service/README.md`, `docs/usage.md` and
+  `docs/text_inputs.md`. Tasks 1–2 wait for the open ATR's emit list; #4 paused.
+* **atrium-project#84:** `/build_record` 422 for a content limit and for a seed that fails the record schema;
+  `/process` re-raises a content limit; `run_pipeline.py` exits 1 when a requested record is not written; four tests,
+  each failing on the old code. `atrium_paradata.py` and `docs/reference/paradata.md`: file names
+  `<run_id>-<8 hex>_<program>.json`.
+* **atrium-project#16:** `.gitattributes` keeps `agent_dev_logs/` out of the release archives.
+* **atrium-project#67 R7 / #83:** `.dockerignore` leaves `decision_client.py`, `decisions/` and `tools/` out of the image;
+  `tools/ci/image_closure.py` clean.
+* **atrium-project#14:** `.coveragerc` floor 70 (the test lane measured 78.84 % on 11-29).
+* **Tests:** the suite (`-m "not slow" --cov`) 2419 passed, 16 skipped, coverage 78.69 % (floor 70); ruff clean on the
+  changed files; `tools/docs_check.py` OK; the rebuilt `CTX000000001`–`3` records pass the hub's schema, positional and
+  docproc-join checks.
+* **Not pushed;** no release. Per-PR archives with their descriptions delivered.
+
+## 2026-12-01 — #23 (`v2-beta-fix`): a record that cannot be built is refused
+
+* `run_pipeline.py`: `--document-json`/`--document-json-out` with an input folder that does not hold exactly one file
+  exits 2 before any stage runs. It ran every stage, skipped the record with a line on stderr and exited 0, a gap the
+  D13 sweep found in the 11-30 fix. `tests/test_batch_integrity.py`: one test, failing on the old code.
+* **Not pushed.**
+
+## 2026-12-01 (A2) — #23: v2.0.1-beta
+
+* Built on `db52684`, the re-pin commit that points the hub's reusables at `v1` = `8d0742d`
+  (atrium-project#98).
+* `CITATION.cff` 2.0.1-beta, `date-released` 2026-12-02 (the planned tag day); `setup/para_config.txt` `v2.0.1-beta`;
+  `service/openapi.json` re-exported (`info.version` only).
+* `CONTRIBUTING.md`: the Unreleased row is now v2.0.1-beta, with #14 part 1, the fail-fast fixes and this
+  PR's smaller changes added.
+* The sample records and paradata stay v2.0.0-beta's: rebuilding them needs the 1.18 GB fastText model,
+  Qwen2.5-0.5B and torch, which this checkout lacks. `data_samples/README.md` and `docs/reference/paradata.md`
+  say so, and what a run of this version changes (`content.text`'s blank line between blocks and pages, the
+  paradata file name's `-<8 hex>`).
+* **Checks:** the suite (`-m "not slow" --cov`) 2420 passed, 14 skipped, 2 xfailed, coverage 78.70 % (floor 70);
+  `check_version.py --tag v2.0.1-beta --require-tag` OK; the hub's `workflow_lint.py` OK.
+* **Not pushed.**

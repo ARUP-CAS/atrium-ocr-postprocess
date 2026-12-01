@@ -22,6 +22,13 @@ TEMP/
 tests/
 docs/
 agent_dev_logs/
+# The decision models (atrium-project#83, parked during the pilot) and the research tools, all run
+# from a checkout: tools/decide_lines.py, the annotation packs, the ablations and the quality-model
+# experiments. No published target's entrypoint reaches them (the hub's
+# tools/ci/image_closure.py over service/api.py).
+decision_client.py
+decisions/
+tools/
 *.log
 .cache/
 *.bin
