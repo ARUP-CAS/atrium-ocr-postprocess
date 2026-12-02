@@ -248,10 +248,9 @@ def test_cli_missing_input_csv_fails_with_clear_message(tmp_path: Path):
 
 
 def test_cli_corrupted_input(tmp_path: Path):
-    """Corrupted/invalid JSON for one page must fail gracefully — the process
-    still exits 0 (per-page failures are reported, not fatal, matching the
-    other extraction methods' resume/skip semantics), the corrupted page's
-    .txt is never written, and a good sibling page still succeeds."""
+    """Corrupted/invalid JSON for one page fails the stage (D13): the process exits 1 and its paradata
+    say `failed`, the corrupted page's .txt is never written, and a good sibling page still succeeds.
+    It used to exit 0, a per-page failure being only a skip."""
     json_dir = tmp_path / "json"
     json_dir.mkdir()
     (json_dir / "good-1.json").write_text(json.dumps({"text": "This page is fine"}), encoding="utf-8")
@@ -271,17 +270,20 @@ def test_cli_corrupted_input(tmp_path: Path):
 
     result = _run([], cwd=tmp_path, config_path=config_path)
 
-    # Graceful, not fatal: the process completes successfully overall.
-    assert result.returncode == 0, f"stderr:\n{result.stderr}"
+    # Every page is still tried, then the stage fails.
+    assert result.returncode == 1, f"stderr:\n{result.stderr}"
     assert "Success rate: 50.00%" in result.stdout
+    assert "1 of 2 input(s) failed (bad-1.json)" in result.stderr
+    (paradata,) = (tmp_path / "paradata").glob("*.json")
+    assert json.loads(paradata.read_text(encoding="utf-8"))["action_status"] == "failed"
 
     assert (txt_dir / "good" / "good-1.txt").exists()
     assert not (txt_dir / "bad" / "bad-1.txt").exists()
 
 
-def test_cli_corrupted_input_all_pages_bad_still_exits_zero(tmp_path: Path):
-    """Even a 0% success rate must not crash the process — every failure is
-    caught per-page and logged, matching extract_single_page's contract."""
+def test_cli_corrupted_input_all_pages_bad_exits_one(tmp_path: Path):
+    """A 0% success rate does not crash the process — every failure is caught
+    per page and logged — and the stage fails (D13; it used to exit 0)."""
     json_dir = tmp_path / "json"
     json_dir.mkdir()
     (json_dir / "bad-1.json").write_text("not json", encoding="utf-8")
@@ -294,16 +296,16 @@ def test_cli_corrupted_input_all_pages_bad_still_exits_zero(tmp_path: Path):
 
     result = _run([], cwd=tmp_path, config_path=config_path)
 
-    assert result.returncode == 0, f"stderr:\n{result.stderr}"
+    assert result.returncode == 1, f"stderr:\n{result.stderr}"
     assert "Success rate: 0.00%" in result.stdout
     assert not any((txt_dir).rglob("*.txt"))
 
 
-@pytest.mark.parametrize("bad_payload", ["[1, 2, 3]", "null", '"just a string"', ""])
-def test_cli_corrupted_input_handles_valid_json_wrong_shape(tmp_path: Path, bad_payload: str):
-    """Structurally valid JSON that isn't an object (or is empty/unparseable)
-    must not crash the subprocess — it should be treated as an extraction
-    failure for that page like any other corrupted input."""
+@pytest.mark.parametrize("bad_payload, returncode", [("[1, 2, 3]", 0), ("null", 0), ('"just a string"', 0), ("", 1)])
+def test_cli_corrupted_input_handles_valid_json_wrong_shape(tmp_path: Path, bad_payload: str, returncode: int):
+    """Structurally valid JSON that isn't an object must not crash the subprocess:
+    it holds no text, so the page is extracted as an empty text. An empty file does
+    not parse: that page fails, and with it the stage (D13; it used to exit 0)."""
     json_dir = tmp_path / "json"
     json_dir.mkdir()
     (json_dir / "odd-1.json").write_text(bad_payload, encoding="utf-8")
@@ -316,4 +318,5 @@ def test_cli_corrupted_input_handles_valid_json_wrong_shape(tmp_path: Path, bad_
 
     result = _run([], cwd=tmp_path, config_path=config_path)
 
-    assert result.returncode == 0, f"stderr:\n{result.stderr}"
+    assert result.returncode == returncode, f"stderr:\n{result.stderr}"
+    assert (txt_dir / "odd" / "odd-1.txt").exists() is (returncode == 0)

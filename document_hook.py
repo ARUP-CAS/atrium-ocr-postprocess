@@ -50,6 +50,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from atrium_document import (
     DocumentRecord,
+    is_seed,
     load_document,
     quality_summary,
     validate_baseline,
@@ -84,12 +85,13 @@ RECORD_ORIGINS: Tuple[Tuple[str, str], ...] = (
     ("legacy", "legacy"),
 )
 
-#: The lossy reader notes (``text_formats.lossy_reasons``) that mean content was LOST -- records,
-#: rows, members, messages or pages skipped, a cell's text missing, repeated cells read once per cap --
-#: as opposed to text that may be altered (recovered XML, replaced or dropped characters, an
-#: unbalanced quote). A document read with one of these fails, on the command line and in the
-#: service alike: an incomplete read writes nothing (D13, atrium-project#84). Kept here, not in the
-#: reader module, because ``text_formats.py`` is vendored into atrium-digital-convert by pin.
+#: The lossy reader notes (``text_formats.lossy_reasons``) that mean content was LOST or RECOVERED --
+#: records, rows, members, messages or pages skipped, a cell's text missing, repeated cells read once
+#: per cap, XML read in recovery mode, a CSV re-read without its quoting, characters dropped. Every
+#: lossy note but ``decode_replacement`` (undecodable bytes kept as U+FFFD, which scoring judges), as
+#: atrium-digital-convert's ``_fail_on_loss``. A document read with one of these fails, on the command
+#: line and in the service alike: an incomplete read writes nothing (D13, atrium-project#84). Kept here,
+#: not in the reader module, because ``text_formats.py`` is vendored into atrium-digital-convert by pin.
 CONTENT_LOSS_NOTES = frozenset(
     {
         "jsonl_bad_records",
@@ -100,8 +102,46 @@ CONTENT_LOSS_NOTES = frozenset(
         "epub_spine_skipped",
         "email_bad_messages",
         "page_load_failed",
+        "xml_recovered",
+        "csv_unbalanced_quote",
+        "lone_surrogates_dropped",
     }
 )
+
+#: Reader notes that name a part of the input the reader does not read by design: page headers and
+#: footers, footnotes left out by ``[TEXT_INGEST].NOTES = skip``, e-mail attachments, the members of a
+#: ZIP bundle that are not page files (or a second copy of a page), an EPUB's spine items that are
+#: not HTML. Not a loss: the text is the document's body. Both entry points record them in the
+#: paradata ``limits`` (``not_read_limits``), with the effect ``sampled``: the text was taken from a
+#: part of the input.
+NOT_READ_NOTES = {
+    "headers_footers_not_read": "page headers and footers were not read: the text is the document body",
+    "notes_not_read": "footnotes and endnotes were not read ([TEXT_INGEST].NOTES = skip)",
+    "email_attachments_skipped": "e-mail attachments were not read: the text is each message's subject and body",
+    "bundle_ignored": "ZIP bundle members that are not page files (metadata, images, other types) were not read",
+    "bundle_duplicates_skipped": "a page exported in several formats in a ZIP bundle was read in one of them",
+    "epub_spine_non_html": "EPUB spine items that are not HTML (images, for instance) were not read",
+}
+
+
+def not_read_limits(doc_notes: Iterable[Any]) -> List[Dict[str, Any]]:
+    """The paradata ``limits`` notes for the parts of a read document deliberately not read
+    (:data:`NOT_READ_NOTES`), from its reader notes (``name=count``): ``ParadataLogger.note_limits()``
+    and ``atrium_limits.LimitNotes.extend()`` take them as they are."""
+    out: List[Dict[str, Any]] = []
+    for raw in doc_notes or ():
+        name, _, count = str(raw).partition("=")
+        if name in NOT_READ_NOTES:
+            out.append(
+                {
+                    "limit": name,
+                    "value": None,
+                    "effect": "sampled",
+                    "count": int(count) if count.isdigit() else 1,
+                    "detail": NOT_READ_NOTES[name],
+                }
+            )
+    return out
 
 
 def content_loss_reasons(doc: Any) -> List[str]:
@@ -231,6 +271,9 @@ def _baseline_is_invalid(path: str) -> bool:
     An AMČR seed (`doc_id` and `source` only, atrium-project#71) is checked against the seed
     profile (`validate_baseline`), not the full schema it could never pass: it used to be
     reported here as an invalid baseline, which also demoted this stage's own output gate.
+    A record of the same shape whose `source` names an `origin` is not a seed but this tool's own
+    first write (the batch pipeline's first stage sets the source before any block exists), and
+    the seed profile refuses `origin`, so it is checked against the full schema instead.
     """
     if not path or not os.path.exists(path):
         return False
@@ -239,7 +282,11 @@ def _baseline_is_invalid(path: str) -> bool:
     except Exception:
         return False
     try:
-        validate_baseline(record)
+        source = record.get("source") if isinstance(record, dict) else None
+        if is_seed(record) and isinstance(source, dict) and "origin" in source:
+            validate_document(record)
+        else:
+            validate_baseline(record)
     except (RuntimeError, FileNotFoundError) as exc:
         # RuntimeError = jsonschema missing; FileNotFoundError = the schema itself
         # was not vendored next to the module. Neither means "the record is bad".
@@ -552,6 +599,40 @@ def name_files(logger: Any, inputs: Iterable[Any] = (), outputs: Iterable[Any] =
     logger.add_output_files(*[p for p in outputs if p and os.path.isfile(str(p))])
 
 
+class StageSkips:
+    """The inputs a batch stage did not process, and whether that fails it (D13, atrium-project#84).
+
+    ``skip(..., resume=True)`` is an input whose output an earlier run already wrote: a resume, not a
+    failure. Every other skip is a failed input, and one fails the stage: ``exit_status()`` marks the
+    run's paradata failed and returns 1 (call it before ``finalize()``). Both kinds are listed in the
+    paradata's ``skipped_files_detail``. Until 2026-12 a failed document or page was a skip and the
+    stage exited 0, so ``run_pipeline.py``, which reads exit codes, went on over the gap.
+    """
+
+    def __init__(self, logger: Any) -> None:
+        self.logger = logger
+        self.failed: List[str] = []
+        self.resumed = 0
+
+    def skip(self, item: Any, reason: str, *, resume: bool = False) -> None:
+        self.logger.log_skip(str(item), reason)
+        if resume:
+            self.resumed += 1
+        else:
+            self.failed.append(os.path.basename(str(item)))
+
+    def exit_status(self, total: Optional[int] = None) -> int:
+        """0, or 1 after ``logger.fail()`` when an input failed."""
+        if not self.failed:
+            return 0
+        of = f" of {total}" if total is not None else ""
+        named = ", ".join(self.failed[:5]) + (", ..." if len(self.failed) > 5 else "")
+        message = f"{len(self.failed)}{of} input(s) failed ({named}); the stage fails (D13)"
+        self.logger.fail(message)
+        print(f"FAILED: {message}", file=sys.stderr)
+        return 1
+
+
 class EntryRecorder:
     """Stands in for a ParadataLogger in a worker process, which cannot hold the run's logger: it
     records the inputs and outputs a record writer names, each hashed when it is named (a record
@@ -697,15 +778,17 @@ def pages_and_content_from_text(
     force_single_page: bool = False,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Build the `pages[]` rows + the doc-level `content.text` for one document from its
-    already-written page .txt files. Pages whose text could not be read back are skipped rather
-    than guessed at.
+    already-written page .txt files. A listed page without a text file raises FileNotFoundError:
+    a record without it would be a partial document (D13, atrium-project#84). It used to be left
+    out in silence, from `pages[]` and from `content.text` alike. The callers write no record for a
+    document with a failed page, so a stale text from an earlier run is never read either.
 
     Each row is keyed by `page_index` (the page id of the OCR file: its physical position) and
     carries `content_status` (`text`, or `empty` for a page without text; D29). Since record
     schema 2.0 no row carries the engine (`pages[].ocr` is gone, D9): the caller records it as a
     paradata parameter.
 
-    `content.text` is always the full document (every readable page concatenated,
+    `content.text` is always the full document (every page concatenated,
     in source-page order, joined on a blank line) regardless of `force_single_page` —
     that flag is purely a `pages[]` assembly policy (issue #37 / D4): every source page
     for this document collapses into a SINGLE `pages[]` row (`page: "1"`).
@@ -715,7 +798,10 @@ def pages_and_content_from_text(
     for position, page_id in enumerate(page_ids, start=1):
         text = read_page_text(output_text_dir, file_id, page_id)
         if text is None:
-            continue
+            raise FileNotFoundError(
+                f"page {page_id} of {file_id} has no text file in {output_text_dir}: no record is written for "
+                "a document with a page missing (D13)"
+            )
         texts.append(text)
         if not force_single_page:
             row = {"page": str(page_id), "content_status": "text" if text.strip() else "empty"}

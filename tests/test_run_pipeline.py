@@ -321,23 +321,31 @@ def test_alto_and_json_input_dirs_ignore_input_dir_text():
         assert resolve_settings(_args(method=method), cfg)["input_dir"] == "cfg/ALTO"
 
 
-def test_strict_and_source_origin_pass_through():
+def test_source_origin_passes_through_and_strict_is_gone(monkeypatch, capsys):
+    """Strict is the only behaviour of every stage (D13): `--strict` / `--no-strict` no longer exist, so
+    nothing is passed to text_split.py or extract_TEXT_2_TXT.py, and the option is refused (exit 2)."""
+    import pytest
+
+    import run_pipeline
+
     py = sys.executable or "python3"
     text = resolve_settings(
-        _args(method="text-lines", input_dir="in", strict=False, source_origin="ocr:pero"), configparser.ConfigParser()
+        _args(method="text-lines", input_dir="in", source_origin="ocr:pero"), configparser.ConfigParser()
     )
+    assert "strict" not in text
     plan = {s["key"]: s for s in build_plan(text, "config.txt")}
-    assert plan["split"]["cmd"] == [
-        py, "text_split.py", "in", "data_samples/PAGE_TEXT", "--source-origin", "ocr:pero", "--no-strict"
-    ]  # fmt: skip
-    assert plan["extract"]["cmd"][-1] == "--no-strict"
-    alto = resolve_settings(
-        _args(method="alto-tools", strict=True, source_origin="ocr:pero"), configparser.ConfigParser()
-    )
+    assert plan["split"]["cmd"] == [py, "text_split.py", "in", "data_samples/PAGE_TEXT", "--source-origin", "ocr:pero"]
+    assert plan["extract"]["cmd"] == [py, "extract_TEXT_2_TXT.py", "--input-csv", text["input_csv"]]
+    alto = resolve_settings(_args(method="alto-tools", source_origin="ocr:pero"), configparser.ConfigParser())
     plan = {s["key"]: s for s in build_plan(alto, "config.txt")}
     assert plan["split"]["cmd"][1:] == ["page_split.py", "data_samples/ALTO", "data_samples/PAGE_ALTO",
                                         "--source-origin", "ocr:pero"]  # fmt: skip
     assert plan["extract"]["cmd"] == [py, "extract_ALTO_2_TXT.py"]
+    for flag in ("--strict", "--no-strict"):
+        monkeypatch.setattr(sys, "argv", ["run_pipeline.py", "--method", "text-lines", flag, "--dry-run"])
+        with pytest.raises(SystemExit) as info:
+            run_pipeline.main()
+        assert info.value.code == 2
 
 
 def test_alto_and_json_plans_are_unchanged_without_the_new_flags():

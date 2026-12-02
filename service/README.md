@@ -399,8 +399,10 @@ defaults.
 `/build_record` returns nothing partial: a docproc it cannot read completely fails the call. A 200 from any endpoint
 can still be a result a limit shaped, and it says so:
 
-- **`limits_applied`** (also in the paradata): `split`, a long line or page read in pieces and classified in full.
-  [Limits](#limits) says which limit produces it. A limit that would trim, skip or stop content fails the call
+- **`limits_applied`** (also in the paradata): `split`, a long line or page read in pieces and classified in full
+  ([Limits](#limits) says which limit produces it); `sampled`, a part of a document the reader leaves out by design
+  (page headers and footers, footnotes with `NOTES = skip`, e-mail attachments, a ZIP bundle's metadata files or a
+  second copy of a page, an EPUB's spine items that are not HTML). A limit that would trim, skip or stop content fails the call
   instead (`422 limit_exceeded`, nothing returned): repeated spreadsheet cells over the cap, a line's tokens past
   the perplexity model's length, a ZIP member over the size limit, a page whose reading order could not be computed
   for lack of memory, a line that failed perplexity even alone.
@@ -408,9 +410,10 @@ can still be a result a limit shaped, and it says so:
   text should come from the ATR instead.
 - **`/score_record`'s `pages`**: `lines_scored` and `skipped_empty`.
 
-One case is not reported: `/process` answers 200 for a document read with a possible loss, such as recovered XML, a
-skipped bundle member or a bad record of a JSON Lines file, and its response does not say so. The batch pipeline
-marks such a file `partial` in its `ingest_report.csv`. Send documents for the record through `/build_record`.
+A document whose reading left content out or recovered it (recovered XML, a CSV re-read without its quoting, dropped
+characters, a skipped bundle member, a bad record of a JSON Lines file) is refused, 422 `content_lost`, as the batch
+pipeline fails it. One case passes: undecodable bytes replaced by U+FFFD answer 200, and the batch marks such a file
+`partial` in its `ingest_report.csv`. Send documents for the record through `/build_record`.
 
 ## Known limits
 

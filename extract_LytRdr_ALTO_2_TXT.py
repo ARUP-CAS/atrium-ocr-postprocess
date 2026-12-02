@@ -5,6 +5,11 @@ extract_LytRdr_ALTO_2_TXT.py
 Step 1: Extract and reorder text from ALTO XML files using LayoutReader in parallel.
 Fixed: Switched from word-level to line-level extraction. Trusts ABBYY's <TextLine>
        grouping to preserve tables and justified text structures.
+
+(D13, atrium-project#84) A page that fails — an ALTO that cannot be read (parse_alto_xml),
+or LayoutReader out of memory even at the smallest window — fails the stage: its text
+from an earlier run is removed, its document gets no record, the paradata say `failed`
+and the exit status is 1. A page whose text is already current is a resume.
 """
 
 import argparse
@@ -105,12 +110,19 @@ def init_worker():
 
 
 def parse_alto_xml(xml_path):
-    """Parses ALTO XML to extract unified TextLines and their collective bounding boxes."""
+    """Parses ALTO XML to extract unified TextLines and their collective bounding boxes.
+
+    Strict, as the service's ``parse_alto_xml_lines(strict=True)`` (service/utils.py): a file that is
+    not well-formed XML, has no <Page>, or whose <Page> WIDTH or HEIGHT is not a number raises
+    ValueError, and the page fails (D13, atrium-project#84). It used to come back empty, and was
+    written as an empty page and counted a success: a broken file read as a blank page. A page
+    without text still comes back empty.
+    """
     try:
         tree = ET.parse(xml_path)
         root = tree.getroot()
-    except Exception:
-        return [], [], (0, 0)
+    except Exception as e:
+        raise ValueError(f"{xml_path} is not well-formed XML ({e})") from e
 
     ns = {"alto": root.tag.split("}")[0].strip("{")} if "}" in root.tag else {}
 
@@ -119,15 +131,15 @@ def parse_alto_xml(xml_path):
 
     page = root.find(".//alto:Page", ns) if ns else root.find(".//Page")
     if page is None:
-        return [], [], (0, 0)
+        raise ValueError(f"{xml_path} has no <Page> element, so it is not ALTO")
 
     # A missing size or coordinate counts as 0, as in the service (service/utils.parse_alto_xml_lines):
     # the page and its text are kept; it used to drop the page, or the String (atrium-project#72).
     try:
         page_w = int(float(page.attrib.get("WIDTH", 0)))
         page_h = int(float(page.attrib.get("HEIGHT", 0)))
-    except (ValueError, TypeError):
-        return [], [], (0, 0)
+    except (ValueError, TypeError) as e:
+        raise ValueError(f"the <Page> of {xml_path} has a WIDTH or HEIGHT that is not a number ({e})") from e
 
     lines = []
     boxes = []
@@ -453,10 +465,14 @@ def main(argv=None):
 
         success_count = sum(results)
         print(f"Extraction complete. Success rate: {success_count / len(results):.2%}")
-        # log skipped files based on absent results
+        skips = document_hook.StageSkips(_logger)  # D13: a failed page fails the stage
+        failed_docs = set()
         for t, r in zip(tasks, results, strict=True):
             if not r:
-                _logger.log_skip(t[0], "layoutreader processing failed")
+                skips.skip(t[2], "layoutreader processing failed")
+                failed_docs.add(str(t[0]))
+                # Nothing partial (D13): no text of this page from an earlier run, no record of its document.
+                Path(document_hook.page_text_file(OUTPUT_TEXT_DIR, t[0], t[1])).unlink(missing_ok=True)
             else:
                 _logger.log_success("txt")
         done = [t for t, r in zip(tasks, results, strict=True) if r]
@@ -469,6 +485,8 @@ def main(argv=None):
         # The engine is the producer's paradata (record schema 2.0 has no `pages[].ocr`, D9).
         _logger.set_parameter("ocr_engine", f"layoutreader:{name_only(str(LR_MODEL), local_only=True)}")
         for doc_id, page_ids in document_hook.group_tasks_by_doc(tasks).items():
+            if doc_id in failed_docs:
+                continue
             pages, content = document_hook.pages_and_content_from_text(OUTPUT_TEXT_DIR, doc_id, page_ids)
             document_hook.write_document_block(
                 _document_json_dir,
@@ -477,10 +495,12 @@ def main(argv=None):
                 set_blocks={"content": content} if pages else None,
                 logger=_logger,
             )
+        status = skips.exit_status(_total_inputs)
 
     finally:
         _logger.finalize(_total_inputs)
+    return status
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

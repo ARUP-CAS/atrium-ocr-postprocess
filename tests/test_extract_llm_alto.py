@@ -172,3 +172,85 @@ def test_accretion_preserves_unrelated_metadata_and_co_owned_fields(tmp_path):
     assert "ocr" not in row, "the engine is a paradata parameter since record schema 2.0"
 
     assert after["content"] == {"text": "Transcribed page text"}
+
+
+# ── D13: a page that fails fails the stage (atrium-project#84) ─────────────────
+#
+# main() with the model and the inference replaced needs none of torch, PIL or transformers, so the
+# module is imported over stand-ins for them here and the stage logic runs in every lane.
+
+
+@pytest.fixture
+def glm(monkeypatch):
+    import types
+
+    torch = types.ModuleType("torch")
+    torch.cuda = types.SimpleNamespace(is_available=lambda: False, empty_cache=lambda: None)
+    pil = types.ModuleType("PIL")
+    for name in ("Image", "ImageFile", "ImageOps"):
+        part = types.ModuleType(f"PIL.{name}")
+        setattr(pil, name, part)
+        monkeypatch.setitem(sys.modules, f"PIL.{name}", part)
+    transformers = types.ModuleType("transformers")
+    for name in ("AutoConfig", "AutoModelForCausalLM", "AutoTokenizer"):
+        setattr(transformers, name, object)
+    # A pass-through progress bar: other test modules leave a MagicMock `tqdm`, which iterates nothing.
+    tqdm = types.ModuleType("tqdm")
+    tqdm.tqdm = lambda iterable, **_kw: iterable
+    monkeypatch.setitem(sys.modules, "tqdm", tqdm)
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    monkeypatch.setitem(sys.modules, "PIL", pil)
+    monkeypatch.setitem(sys.modules, "transformers", transformers)
+    monkeypatch.delitem(sys.modules, "extract_LLM_ALTO_2_TXT", raising=False)
+    module = importlib.import_module("extract_LLM_ALTO_2_TXT")
+    monkeypatch.setattr(module, "load_model", lambda: (None, None))
+    yield module
+    sys.modules.pop("extract_LLM_ALTO_2_TXT", None)
+
+
+def test_a_missing_page_statistics_csv_fails_the_glm_stage(glm, tmp_path, monkeypatch):
+    """It used to print an error and exit 0, so the pipeline went on to classify stale texts."""
+    monkeypatch.chdir(tmp_path)
+    assert glm.main(["--input-csv", str(tmp_path / "missing.csv")]) == 1
+
+
+def test_a_failed_glm_page_fails_the_stage_and_writes_no_record_for_its_document(glm, tmp_path, monkeypatch):
+    """D13: `bad` has a page the model gives no text for and a page whose image is missing. The stage exits
+    1 with `action_status: failed`, `bad` gets no record and keeps no text of a failed page from an earlier
+    run, and `good` is written. It used to exit 0 and write `bad`'s record from the pages that worked."""
+    import json
+    import os
+
+    monkeypatch.chdir(tmp_path)
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    monkeypatch.setenv("DOCUMENT_JSON_DIR", str(docs))
+    out_dir = tmp_path / "PAGE_TXT_LLM"
+    monkeypatch.setattr(glm, "OUTPUT_TEXT_DIR", str(out_dir))
+    images = tmp_path / "img"
+    images.mkdir()
+    rows = ["file,page,path,image_path"]
+    for doc, page in (("good", 1), ("bad", 1), ("bad", 2), ("bad", 3)):
+        image = images / f"{doc}-{page}.png"
+        if (doc, page) != ("bad", 3):
+            image.write_bytes(b"png")
+        rows.append(f"{doc},{page},{images / 'x.alto.xml'},{image}")
+    csv_path = tmp_path / "stats.csv"
+    csv_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    stale = out_dir / "bad" / "bad-2.txt"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("text of an earlier run", encoding="utf-8")
+    st = stale.stat()
+    os.utime(stale, ns=(st.st_atime_ns, st.st_mtime_ns - 60 * 10**9))  # older than its image
+    monkeypatch.setattr(
+        glm, "extract_single_page_glm", lambda _tok, _model, image: None if image.name == "bad-2.png" else "text"
+    )
+
+    assert glm.main(["--input-csv", str(csv_path)]) == 1
+
+    assert not stale.exists() and (out_dir / "bad" / "bad-1.txt").exists()
+    assert sorted(p.name for p in docs.iterdir()) == ["good.document.json"]
+    (paradata,) = (tmp_path / "paradata").glob("*.json")
+    record = json.loads(paradata.read_text(encoding="utf-8"))
+    assert record["action_status"] == "failed"
+    assert sorted(s["file"] for s in record["skipped_files_detail"]) == ["bad-2.png", "bad-3.png"]

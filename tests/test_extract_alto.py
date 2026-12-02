@@ -90,3 +90,49 @@ def test_accretion_preserves_unrelated_metadata_and_co_owned_fields(tmp_path):
     assert "ocr" not in row, "the engine is a paradata parameter since record schema 2.0"
 
     assert after["content"] == {"text": "Extracted page text"}
+
+
+def test_main_fails_on_a_failed_page_and_writes_no_record_for_its_document(tmp_path, monkeypatch):
+    """D13: page 2 of `bad` is not readable ALTO. The stage exits 1 with `action_status: failed`, `bad` gets
+    no record and keeps no text of that page from an earlier run, and `good` is written. It used to exit 0,
+    and `bad`'s record was written from page 1 only (or from the earlier run's page 2)."""
+    import json
+    import os
+
+    import extract_ALTO_2_TXT as ext
+
+    page = (
+        '<?xml version="1.0" encoding="UTF-8"?><alto xmlns="http://www.loc.gov/standards/alto/ns-v3#"><Layout>'
+        '<Page ID="P1"><PrintSpace><TextBlock><TextLine><String CONTENT="slovo"/></TextLine></TextBlock>'
+        "</PrintSpace></Page></Layout></alto>"
+    )
+    monkeypatch.chdir(tmp_path)
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    monkeypatch.setenv("DOCUMENT_JSON_DIR", str(docs))
+    out_dir = tmp_path / "PAGE_TXT"
+    rows = ["file,page,textlines,illustrations,graphics,strings,path"]
+    for doc, number, content in (("good", 1, page), ("bad", 1, page), ("bad", 2, "<alto><broken")):
+        src = tmp_path / "PAGE_ALTO" / doc / f"{doc}-{number}.alto.xml"
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_text(content, encoding="utf-8")
+        rows.append(f"{doc},{number},1,0,0,1,{src}")
+    stale = out_dir / "bad" / "bad-2.txt"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("text of an earlier run", encoding="utf-8")
+    st = stale.stat()
+    os.utime(stale, ns=(st.st_atime_ns, st.st_mtime_ns - 60 * 10**9))  # older than its input
+    csv_path = tmp_path / "stats.csv"
+    csv_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    monkeypatch.setattr(ext, "OUTPUT_TEXT_DIR", str(out_dir))
+    monkeypatch.setattr(ext, "MAX_WORKERS", 1)
+    monkeypatch.setattr(ext, "tqdm", lambda iterable, **_kw: iterable)  # whatever other modules left
+
+    assert ext.main(["--input-csv", str(csv_path)]) == 1
+
+    assert not stale.exists() and (out_dir / "bad" / "bad-1.txt").read_text(encoding="utf-8") == "slovo\n"
+    assert sorted(p.name for p in docs.iterdir()) == ["good.document.json"]
+    (paradata,) = (tmp_path / "paradata").glob("*.json")
+    record = json.loads(paradata.read_text(encoding="utf-8"))
+    assert record["action_status"] == "failed"
+    assert [s["file"] for s in record["skipped_files_detail"]] == ["bad-2.alto.xml"]

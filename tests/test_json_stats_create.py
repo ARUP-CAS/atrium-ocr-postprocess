@@ -122,3 +122,23 @@ def test_rows_are_in_page_reading_order(tmp_path, monkeypatch):
     monkeypatch.setattr(alto_stats_create, "run_alto_tools_stats", lambda _path: {"textlines": 1})
     rows, _total, _skips = alto_stats_create.process_alto_files_with_alto_tools(str(doc))
     assert [r["page"] for r in rows] == ["1", "2", "3", "10", "11"]
+
+
+def test_a_page_that_cannot_be_parsed_fails_the_stage_and_its_document_gets_no_rows(tmp_path, monkeypatch):
+    """D13: page 2 of `bad` does not parse, so `bad` gets no row at all, `good` is written, the paradata
+    say `failed` and the exit status is 1. It used to be a skip with exit 0."""
+    monkeypatch.chdir(tmp_path)
+    pages = tmp_path / "PAGE_JSON"
+    for doc, page, content in (("good", 1, '{"text": "a"}'), ("bad", 1, '{"text": "b"}'), ("bad", 2, "{broken")):
+        (pages / doc).mkdir(parents=True, exist_ok=True)
+        (pages / doc / f"{doc}-{page}.json").write_text(content, encoding="utf-8")
+    out = tmp_path / "stats.csv"
+
+    assert main([str(pages), "-o", str(out)]) == 1
+
+    rows = out.read_text(encoding="utf-8").splitlines()
+    assert [row.split(",")[:2] for row in rows[1:]] == [["good", "1"]]
+    (paradata,) = (tmp_path / "paradata").glob("*.json")
+    record = json.loads(paradata.read_text(encoding="utf-8"))
+    assert record["action_status"] == "failed"
+    assert [s["file"] for s in record["skipped_files_detail"]] == ["bad-2.json"]

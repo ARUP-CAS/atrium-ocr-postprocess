@@ -20,6 +20,9 @@ History / fixes
   published image no longer resolves a `git+` dependency at run time. The
   extracted text is byte-identical to the CLI's stdout — see
   tests/test_alto_tools.py.
+* (D13, atrium-project#84) a page that fails fails the stage: its text from an
+  earlier run is removed, its document gets no record, the paradata say `failed`
+  and the exit status is 1. A page whose text is already current is a resume.
 """
 
 import argparse
@@ -83,8 +86,7 @@ def extract_single_page(args: tuple) -> bool:
 
     # (#50) Run extraction in-process via the vendored `alto-tools -t` code path.
     # Any failure — unparseable XML, an unregistered namespace, a reading order
-    # this extractor cannot follow — is a skipped page, exactly as a non-zero
-    # exit status from the former subprocess was.
+    # this extractor cannot follow — is a failed page, which fails the stage (D13).
     try:
         extracted = alto_tools.text_from_file(str(xml_path))
     except Exception:
@@ -112,7 +114,7 @@ def _parse_args(argv=None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv=None) -> None:
+def main(argv=None) -> int:
     # (#31 Phase 5) --input-csv: run_pipeline passes its --input-csv here, so the
     # stats stage's CSV is the one extracted (it used to reach the stats stage only).
     input_csv = _parse_args(argv).input_csv or INPUT_CSV
@@ -135,7 +137,7 @@ def main(argv=None) -> None:
 
     if not tasks:
         print("No pages to extract.")
-        return
+        return 0
 
     _logger = ParadataLogger(
         program="ocr-postprocess",
@@ -168,11 +170,16 @@ def main(argv=None) -> None:
         if results:
             print(f"Extraction complete. Success rate: {sum(results) / len(results):.2%}")
 
+        skips = document_hook.StageSkips(_logger)  # D13: a failed page fails the stage
+        failed_docs = set()
         for t, r in zip(tasks, results, strict=True):
             if r:
                 _logger.log_success("txt")
             else:
-                _logger.log_skip(t[2], "alto-tools extraction failed")
+                skips.skip(t[2], "alto-tools extraction failed")
+                failed_docs.add(str(t[0]))
+                # Nothing partial (D13): no text of this page from an earlier run, no record of its document.
+                Path(document_hook.page_text_file(OUTPUT_TEXT_DIR, t[0], t[1])).unlink(missing_ok=True)
         done = [t for t, r in zip(tasks, results, strict=True) if r]
         document_hook.name_files(
             _logger,
@@ -186,6 +193,8 @@ def main(argv=None) -> None:
         # The engine is the producer's paradata (record schema 2.0 has no `pages[].ocr`, D9).
         _logger.set_parameter("ocr_engine", "alto-tools")
         for doc_id, page_ids in document_hook.group_tasks_by_doc(tasks).items():
+            if doc_id in failed_docs:
+                continue
             pages, content = document_hook.pages_and_content_from_text(OUTPUT_TEXT_DIR, doc_id, page_ids)
             document_hook.write_document_block(
                 _document_json_dir,
@@ -195,9 +204,11 @@ def main(argv=None) -> None:
                 logger=_logger,
             )
         print("Done.")
+        status = skips.exit_status(_total_inputs)
     finally:
         _logger.finalize(input_total=_total_inputs)
+    return status
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

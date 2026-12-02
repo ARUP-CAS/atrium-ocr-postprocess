@@ -283,3 +283,69 @@ def test_the_shipped_sample_stats_are_what_the_aggregation_writes():
             checked += 1
     if not checked:
         pytest.skip("no categorized samples")
+
+
+# ── D13: a CSV that cannot be read whole fails the stage, named (atrium-project#84) ──
+
+_HEAD = (
+    "file,page_num,categ,word_count,char_count,quality_score,word_weird,lang_score,perplex,vowel_ratio,"
+    "rot_ratio,lang,caps_header"
+)
+
+
+def _passthrough(iterable, **_kw):
+    return iterable
+
+
+_passthrough.write = print
+
+
+def _aggregate(tmp_path, monkeypatch, files):
+    import aggregate_STAT
+
+    categ = tmp_path / "categ"
+    categ.mkdir()
+    for name, text in files.items():
+        (categ / name).write_text(text, encoding="utf-8")
+    config = tmp_path / "config.txt"
+    config.write_text(
+        f"[AGGREGATE]\nRAW_LINES_CSV = {categ}\nOUTPUT_DOC_DIR = {tmp_path / 'stats'}\n"
+        f"OUTPUT_STATS = {tmp_path / 'page_stats.csv'}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("DOCUMENT_JSON_DIR", raising=False)
+    monkeypatch.setattr(aggregate_STAT, "tqdm", _passthrough)  # whatever other test modules left in tqdm
+    return aggregate_STAT.main(["--config", str(config)])
+
+
+def test_a_malformed_row_fails_its_file_and_the_stage_named(tmp_path, monkeypatch):
+    """`on_bad_lines="skip"` dropped the row, and its line, in silence; now the file fails, by name, its
+    document gets no page stats, the other is aggregated, and the stage exits 1 with `failed` paradata."""
+    import json
+
+    row = "1,Clear,1,5,0.9,0,0.9,10,0.5,0,ces,False"
+    status = _aggregate(
+        tmp_path,
+        monkeypatch,
+        {"good.csv": f"{_HEAD}\ngood,{row}\n", "bad.csv": f"{_HEAD}\nbad,{row}\nbad,{row},one,field,too,many\n"},
+    )
+    assert status == 1
+    assert sorted(p.name for p in (tmp_path / "stats").iterdir()) == ["stats_good.csv"]
+    (paradata,) = (tmp_path / "paradata").glob("*.json")
+    record = json.loads(paradata.read_text(encoding="utf-8"))
+    assert record["action_status"] == "failed" and "bad.csv" in record["error"]
+    assert [s["file"] for s in record["skipped_files_detail"]] == ["bad.csv"]
+
+
+def test_no_csv_to_aggregate_fails_the_stage(tmp_path, monkeypatch):
+    """It used to print "No CSV files found." and exit 0, so a run whose classification produced nothing
+    read as complete."""
+    with pytest.raises(SystemExit) as info:
+        _aggregate(tmp_path, monkeypatch, {})
+    assert info.value.code == 1
+
+
+def test_a_stage_that_aggregated_every_csv_exits_zero(tmp_path, monkeypatch):
+    row = "1,Clear,1,5,0.9,0,0.9,10,0.5,0,ces,False"
+    assert _aggregate(tmp_path, monkeypatch, {"doc.csv": f"{_HEAD}\ndoc,{row}\n"}) == 0

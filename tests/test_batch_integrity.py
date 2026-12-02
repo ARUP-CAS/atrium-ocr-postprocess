@@ -149,6 +149,16 @@ def test_neither_the_listing_nor_aggregation_sees_a_part(tmp_path):
     assert [p.name for p in tmp_path.glob("*.csv")] == ["a.csv"]
 
 
+def test_a_listed_page_without_its_text_fails_the_document(tmp_path):
+    """D13: page 2 is in the page index and has no text (its extraction failed). The document used to be
+    classified without it, in silence, and read as complete."""
+    text_dir, out_dir, task = _task(tmp_path, pages=(1, 2))
+    _page(text_dir, "12345 678\n")
+    result = LC.process_document(task)
+    assert result["status"] == "error" and "page 2 of doc1 has no text file" in result["reason"]
+    assert sorted(out_dir.iterdir()) == []
+
+
 # ── the exit status of classify_TEXT ─────────────────────────────────────────────────────────
 
 
@@ -156,7 +166,7 @@ def test_neither_the_listing_nor_aggregation_sees_a_part(tmp_path):
     "total, failed, gpu_lost, fails",
     [
         (10, 0, False, False),  # all classified (or resumed)
-        (10, 3, False, False),  # some failed: the rest are done, aggregation still wanted
+        (10, 3, False, True),  # some failed (D13): the stage fails; it used to exit 0 for the rest's sake
         (10, 10, False, True),  # nothing classified
         (1, 1, False, True),
         (10, 0, True, True),  # the GPU worker was lost, whatever else happened
@@ -169,6 +179,96 @@ def test_classify_fails_only_when_it_did_not_complete(total, failed, gpu_lost, f
     if reason:
         assert f"{failed} of {total}" in reason
         assert ("GPU worker was lost" in reason) is gpu_lost
+
+
+class _InlineExecutor:
+    """A ProcessPoolExecutor that runs each document in this process (no worker, no FastText)."""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def submit(self, fn, *args):
+        from concurrent.futures import Future
+
+        future = Future()
+        try:
+            future.set_result(fn(*args))
+        except Exception as exc:  # pragma: no cover - process_document returns its errors
+            future.set_exception(exc)
+        return future
+
+
+def _passthrough(iterable, **_kw):
+    return iterable
+
+
+_passthrough.write = print
+
+
+class _NoProcess:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    start = join = terminate = lambda self, *a, **k: None
+    is_alive = lambda self: False  # noqa: E731
+
+
+def test_classify_fails_with_one_failed_document_and_its_paradata_say_so(tmp_path, monkeypatch, capsys):
+    """D13: one of two documents fails, so the stage exits non-zero and its paradata say `failed` (fail()
+    before finalize()); the other document is classified and kept. It used to warn and exit 0, and even
+    a stage that did exit non-zero (every document failed) left paradata saying `completed`."""
+    import threading
+    import types
+
+    text_dir = tmp_path / "text"
+    for doc in ("good", "bad"):
+        (text_dir / doc).mkdir(parents=True)
+        (text_dir / doc / f"{doc}-1.txt").write_text("12345 678\n", encoding="utf-8")
+    index = tmp_path / "stats.csv"
+    index.write_text("file,page,path\ngood,1,x\nbad,1,y\n", encoding="utf-8")
+    config = tmp_path / "config.txt"
+    config.write_text(
+        f"[CLASSIFY]\nINPUT_CSV = {index}\nTEXT_DIR = {text_dir}\nOUTPUT_LINES_LOG = {tmp_path / 'categ'}\n"
+        "BATCH_SIZE = 8\nWORKERS_MAX = 1\nMODEL_NAME = stand-in\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LANGID_CONFIG", str(config))
+    monkeypatch.delenv("LANGID_TEXT_DIR", raising=False)
+    monkeypatch.delenv("DOCUMENT_JSON_DIR", raising=False)
+    model = types.SimpleNamespace(from_pretrained=lambda *a, **k: None)
+    monkeypatch.setitem(
+        sys.modules, "transformers", types.SimpleNamespace(AutoTokenizer=model, AutoModelForCausalLM=model)
+    )
+    monkeypatch.setattr(
+        LC.mp, "Manager", lambda: types.SimpleNamespace(Queue=queue.Queue, dict=dict, Event=threading.Event)
+    )
+    monkeypatch.setattr(LC.mp, "Process", _NoProcess)
+    monkeypatch.setattr(LC, "ProcessPoolExecutor", _InlineExecutor)
+    monkeypatch.setattr(LC, "tqdm", _passthrough)  # whatever other test modules left in tqdm
+    real = LC.apply_document_postprocessing
+
+    def fail_one(df):
+        if (df["file"] == "bad").any():
+            raise RuntimeError("the document-level pass failed")
+        return real(df)
+
+    monkeypatch.setattr(LC, "apply_document_postprocessing", fail_one)
+
+    with pytest.raises(SystemExit) as info:
+        LC.main([])
+    assert "1 of 2 document(s) failed" in str(info.value.code)
+    (paradata,) = (tmp_path / "paradata").glob("*.json")
+    record = json.loads(paradata.read_text(encoding="utf-8"))
+    assert record["action_status"] == "failed" and "1 of 2 document(s) failed" in record["error"]
+    assert [s["file"] for s in record["skipped_files_detail"]] == ["bad"]
+    assert (tmp_path / "categ" / "good.csv").exists() and not (tmp_path / "categ" / "bad.csv").exists()
 
 
 # ── the exit status of run_pipeline ─────────────────────────────────────────────────────────
@@ -185,6 +285,8 @@ def pipeline(tmp_path, monkeypatch):
     summary.write_text(
         json.dumps(
             {
+                "run_id": "261201-120000",
+                "run_uuid": "urn:uuid:0123abcd-0000-4000-8000-000000000000",
                 "stage_count": 1,
                 "license": "CC BY-NC 4.0",
                 "license_url": "https://example.org",
@@ -278,6 +380,83 @@ def test_a_record_asked_for_from_a_folder_without_one_input_is_refused(pipeline,
     assert ran == [], "no stage runs when the record asked for cannot be built"
     assert "exactly one input file" in capsys.readouterr().err
     assert not (tmp_path / "out" / "record.json").exists()
+
+
+def _stage_record(paradata_dir, failed=False):
+    """A stage's paradata, as a stage script writes them (`<run_id>-<8 hex>_ocr-postprocess.json`)."""
+    from atrium_paradata import ParadataLogger
+
+    run = ParadataLogger("ocr-postprocess", {"script": "stage"}, paradata_dir=str(paradata_dir))
+    if failed:
+        run.fail("1 of 1 input(s) failed (doc.alto.xml); the stage fails (D13)")
+    return run.finalize(input_total=1)
+
+
+def _summaries(paradata_dir):
+    return sorted(paradata_dir.glob("*_pipeline-run.json"))
+
+
+def test_the_run_summary_is_named_after_its_own_run_id_and_uuid(tmp_path, monkeypatch, capsys):
+    """`<run_id>-<8 hex of run_uuid>_ocr-postprocess_pipeline-run.json`, from the summary's own UTC `run_id`
+    and `run_uuid`, as the stage files are named. The old `<YYMMDD-HHmmss>_pipeline-run.json` (the local start
+    time alone) was one name for two runs started in the same second: the later overwrote the earlier."""
+    import re
+
+    para = tmp_path / "para"
+    stage = _stage_record(para)
+    first = run_pipeline._merge_run_summary([stage], para, None, "layoutreader", [])
+    second = run_pipeline._merge_run_summary([stage], para, None, "layoutreader", [])
+    assert first != second and _summaries(para) == sorted([Path(first), Path(second)])
+    for path in (first, second):
+        record = json.loads(Path(path).read_text(encoding="utf-8"))
+        assert Path(path).name == run_pipeline.summary_file_name(record)
+        uuid8 = record["run_uuid"].rsplit(":", 1)[-1][:8]
+        assert Path(path).name == f"{record['run_id']}-{uuid8}_ocr-postprocess_pipeline-run.json"
+        assert re.fullmatch(r"\d{6}-\d{6}-[0-9a-f]{8}_ocr-postprocess_pipeline-run\.json", Path(path).name)
+    assert not [p for p in para.iterdir() if p.name.startswith(".")], "no temporary file is left behind"
+    exact = tmp_path / "out" / "summary.json"
+    assert run_pipeline._merge_run_summary([stage], para, str(exact), "layoutreader", []) == str(exact)
+    assert len(_summaries(para)) == 2, "--summary-out writes where it is told, nothing in the paradata folder"
+
+
+def test_an_aborted_run_merges_the_failed_stage_and_its_summary_says_failed(tmp_path, monkeypatch, capsys):
+    """D13: the failed stage's paradata (`action_status: failed`) are merged with the finished ones', so the
+    run summary says `failed` too. They used to be left out, and the summary of an aborted run said `completed`."""
+    para = tmp_path / "para"
+    finished, failed = _stage_record(para), _stage_record(para, failed=True)
+    for name in ("LANGID_CONFIG", "LANGID_TEXT_DIR", "DOCUMENT_JSON_DIR"):
+        monkeypatch.setenv(name, "x")
+    monkeypatch.setattr(sys, "argv", ["run_pipeline.py", "--paradata-dir", str(para)])
+    calls = []
+
+    def fake_stage(name, cmd, paradata_dir):
+        calls.append(name)
+        if len(calls) == 1:
+            return [finished]
+        error = RuntimeError(f"Stage '{name}' failed with exit code 1")
+        error.paradata = [failed]
+        raise error
+
+    monkeypatch.setattr(run_pipeline, "_run_stage", fake_stage)
+    assert run_pipeline.main() == 1
+    (summary,) = _summaries(para)
+    record = json.loads(summary.read_text(encoding="utf-8"))
+    assert record["action_status"] == "failed" and record["stage_count"] == 2
+    assert [s["action_status"] for s in record["pipeline_stages"]] == ["completed", "failed"]
+    assert "PIPELINE ABORTED" in capsys.readouterr().out
+
+
+def test_a_failed_stage_hands_its_paradata_to_the_pipeline(tmp_path, monkeypatch):
+    """`_run_stage` raises on a non-zero exit with the paradata the stage wrote, for the run summary."""
+    monkeypatch.setattr(run_pipeline.time, "sleep", lambda s: None)
+    para = tmp_path / "para"
+    para.mkdir()
+    script = (
+        f"import pathlib, sys; pathlib.Path({str(para / 'x_ocr-postprocess.json')!r}).write_text('{{}}'); sys.exit(1)"
+    )
+    with pytest.raises(RuntimeError, match="exit code 1") as info:
+        run_pipeline._run_stage("3. extract", [sys.executable, "-c", script], para)
+    assert info.value.paradata == [str(para / "x_ocr-postprocess.json")]
 
 
 def test_the_record_collector_says_whether_it_wrote(tmp_path):

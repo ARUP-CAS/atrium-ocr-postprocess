@@ -4,11 +4,17 @@ extract_LLM_ALTO_2_TXT.py
 
 Extract text from Page Images using GLM-4v (Multimodal LLM).
 Refactored to fix ChatGLMConfig errors and input formatting.
+
+(D13, atrium-project#84) A page whose image is missing or that the model gives no
+text for fails the stage: its text from an earlier run is removed, its document gets
+no record, the paradata say `failed` and the exit status is 1, as for a missing page
+statistics CSV. A page whose text is already current is a resume.
 """
 
 import argparse
 import configparser
 import os
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -175,7 +181,7 @@ def extract_single_page_glm(tokenizer, model, image_path):
 
     except Exception as e:
         if "CUDA out of memory" in str(e):
-            print(f"⚠️ OOM Error on {image_path}. Skipping.")
+            print(f"⚠️ OOM Error on {image_path}: the page fails.")
             torch.cuda.empty_cache()
         else:
             print(f"⚠️ Error processing {image_path}: {e}")
@@ -196,8 +202,9 @@ def main(argv=None):
     # (#31 Phase 5) --input-csv: run_pipeline passes its --input-csv here too.
     input_csv = _parse_args(argv).input_csv or INPUT_CSV
     if not os.path.exists(input_csv):
+        # Non-zero, as the other extractors: the pipeline stops here (it used to exit 0).
         print(f"Error: {input_csv} not found.")
-        return
+        return 1
 
     df = document_hook.read_page_index(input_csv)  # (#31 Phase 5) `0001` stays `0001`
     has_image_col = "image_path" in df.columns
@@ -218,9 +225,11 @@ def main(argv=None):
         config_dir=str(Path(__file__).resolve().parent / "setup"),
     )
     _logger.log_component("glm4v_9b")  # glm-4 (non-commercial) attaches to GLM outputs
-    # _total_inputs is the total number of pages in the CSV; pages that are
-    # already on disk are logged as skips rather than successes.
+    # _total_inputs is the total number of pages in the CSV; a page already on disk is a resume
+    # (named among the files, neither a success nor a failure), a page that fails is a failure.
     _total_inputs = len(df)
+    skips = document_hook.StageSkips(_logger)  # D13: a failed page fails the stage
+    failed_docs = set()
 
     tokenizer, model = load_model()
 
@@ -254,7 +263,10 @@ def main(argv=None):
                 if backup_image_path.exists():
                     image_path = backup_image_path
                 else:
-                    _logger.log_skip(str(image_path), "image file not found")
+                    skips.skip(str(image_path), "image file not found")
+                    failed_docs.add(str(file_id))
+                    # Nothing partial (D13): no text of this page from an earlier run, no record of its document.
+                    Path(document_hook.page_text_file(OUTPUT_TEXT_DIR, file_id, page_id)).unlink(missing_ok=True)
                     continue
 
             # --- Output Check ---
@@ -277,13 +289,17 @@ def main(argv=None):
                 read.append(image_path)
                 written.append(txt_path)
             else:
-                _logger.log_skip(str(image_path), "failed to extract text with GLM")
+                skips.skip(str(image_path), "failed to extract text with GLM")
+                failed_docs.add(str(file_id))
+                txt_path.unlink(missing_ok=True)  # an earlier run's text of this page is stale now
 
         _tasks = list(zip(df["file"], df["page"], strict=False))
         # The engine is the producer's paradata (record schema 2.0 has no `pages[].ocr`, D9).
         _logger.set_parameter("ocr_engine", f"glm:{name_only(str(MODEL_PATH), local_only=True)}")
         document_hook.name_files(_logger, read, written)
         for doc_id, page_ids in document_hook.group_tasks_by_doc(_tasks).items():
+            if doc_id in failed_docs:
+                continue
             pages, content = document_hook.pages_and_content_from_text(OUTPUT_TEXT_DIR, doc_id, page_ids)
             document_hook.write_document_block(
                 _document_json_dir,
@@ -294,9 +310,11 @@ def main(argv=None):
             )
 
         print("Done.")
+        status = skips.exit_status(_total_inputs)
     finally:
         _logger.finalize(_total_inputs)
+    return status
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

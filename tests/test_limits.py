@@ -133,6 +133,44 @@ def test_reader_notes_become_limit_notes():
     assert got == {("max_lines_per_page", "split", 1)}  # a PDF page is never judged on a sample (#84)
 
 
+def test_the_parts_not_read_by_design_are_sampled_notes_on_the_service():
+    """What the reader leaves out by design is recorded, as the batch records it (document_hook
+    NOT_READ_NOTES): it used to be accepted with no note at all."""
+    from service.text_inference import _note_reader_limits
+
+    notes = LimitNotes()
+    _note_reader_limits(
+        ["headers_footers_not_read=2", "notes_not_read=1", "email_attachments_skipped=3", "bundle_ignored=4"], notes
+    )
+    got = {(n["limit"], n["effect"], n["count"]) for n in notes.as_list()}
+    assert got == {
+        ("headers_footers_not_read", "sampled", 2),
+        ("notes_not_read", "sampled", 1),
+        ("email_attachments_skipped", "sampled", 3),
+        ("bundle_ignored", "sampled", 4),
+    }
+
+
+def test_a_document_upload_reports_its_headers_and_refuses_recovered_xml(tmp_path, monkeypatch, ingest_config):
+    """/process (`process_document`): a DOCX's header part is a `sampled` note in `limits_applied`; a broken
+    XML that only recovery mode could read is refused `content_lost` (D13), as the batch fails it. Both used
+    to pass with no note."""
+    from tests.text_format_fixtures import docx_bytes, w_p, w_t
+
+    ingest_config("[TEXT_INGEST]\n")
+    monkeypatch.setattr("service.text_inference.calculate_perplexity_batch", lambda t, *a: [50.0] * len(t))
+    (tmp_path / "w.docx").write_bytes(docx_bytes(w_p(w_t("Tělo zprávy")), header="Záhlaví"))
+    notes = LimitNotes()
+    _manager().process_document(str(tmp_path / "w.docx"), notes=notes)
+    assert [(n["limit"], n["effect"], n["count"]) for n in notes.as_list()] == [
+        ("headers_footers_not_read", "sampled", 1)
+    ]
+    (tmp_path / "r.xml").write_text("<doc><p>dobrý den</p><p>unclosed</doc>", encoding="utf-8")
+    with pytest.raises(tf.IngestError) as info:
+        _manager().process_document(str(tmp_path / "r.xml"), notes=LimitNotes())
+    assert info.value.code == "content_lost" and "xml_recovered" in info.value.message
+
+
 def test_a_zip_member_left_unread_fails_the_run():
     """D13 (atrium-project#84): a member over MAX_FILE_MB is content skipped, so the run fails
     rather than writing a record without it."""

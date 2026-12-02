@@ -339,3 +339,43 @@ def test_main_keeps_zero_padded_doc_ids_and_takes_input_csv(tmp_path: Path, monk
 
     assert (out_dir / "0001" / "0001-1.txt").read_text(encoding="utf-8") == "Řádek"
     assert not (out_dir / "1").exists()
+
+
+def test_main_fails_on_a_failed_page_and_writes_no_record_for_its_document(tmp_path: Path, monkeypatch):
+    """D13: page 2 of `bad` does not parse. The stage exits 1 with `action_status: failed`, `bad` gets no
+    record and keeps no text of that page from an earlier run, and `good` is written. It used to exit 0,
+    and `bad`'s record was written from page 1 only (or from the earlier run's page 2)."""
+    import os
+
+    import extract_JSON_2_TXT as ext
+
+    monkeypatch.chdir(tmp_path)
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    monkeypatch.setenv("DOCUMENT_JSON_DIR", str(docs))
+    out_dir = tmp_path / "PAGE_TXT_JSON"
+    rows = ["file,page,textlines,illustrations,graphics,strings,path"]
+    for doc, page, content in (("good", 1, '{"text": "a"}'), ("bad", 1, '{"text": "b"}'), ("bad", 2, "{broken")):
+        src = tmp_path / "PAGE_JSON" / doc / f"{doc}-{page}.json"
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_text(content, encoding="utf-8")
+        rows.append(f"{doc},{page},0,0,0,1,{src}")
+    stale = out_dir / "bad" / "bad-2.txt"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("text of an earlier run", encoding="utf-8")
+    st = stale.stat()
+    os.utime(stale, ns=(st.st_atime_ns, st.st_mtime_ns - 60 * 10**9))  # older than its input
+    csv_path = tmp_path / "stats.csv"
+    csv_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    monkeypatch.setattr(ext, "OUTPUT_TEXT_DIR", str(out_dir))
+    monkeypatch.setattr(ext, "MAX_WORKERS", 1)
+    monkeypatch.setattr(ext, "tqdm", lambda iterable, **_kw: iterable)  # whatever other modules left
+
+    assert ext.main(["--input-csv", str(csv_path)]) == 1
+
+    assert not stale.exists() and (out_dir / "bad" / "bad-1.txt").exists()
+    assert sorted(p.name for p in docs.iterdir()) == ["good.document.json"]
+    (paradata,) = (tmp_path / "paradata").glob("*.json")
+    record = json.loads(paradata.read_text(encoding="utf-8"))
+    assert record["action_status"] == "failed"
+    assert [s["file"] for s in record["skipped_files_detail"]] == ["bad-2.json"]

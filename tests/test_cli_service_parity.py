@@ -499,6 +499,16 @@ def test_unknown_pages_are_refused_by_both(tmp_path, capsys):
     assert response.status_code == 422
 
 
+def test_a_run_that_could_not_score_a_record_says_failed_in_its_paradata(tmp_path):
+    """Exit status 1 and `action_status: failed` (D13): the run exited 1 while its paradata said `completed`."""
+    path = _record(tmp_path)
+    para = tmp_path / "para"
+    assert score_record_cli.main([str(path), "--pages", "9", "--paradata-dir", str(para)], classify=_classify) == 1
+    (written,) = list(para.glob("*_ocr-postprocess.json"))
+    paradata = json.loads(written.read_text(encoding="utf-8"))
+    assert paradata["action_status"] == "failed" and "1 of 1 record(s) could not be scored" in paradata["error"]
+
+
 def test_a_missing_path_is_a_usage_error(tmp_path):
     assert score_record_cli.main([str(tmp_path / "nothing.document.json")], classify=_classify) == 2
 
@@ -583,6 +593,28 @@ def test_an_alto_without_coordinates_keeps_its_text_on_both_sides(tmp_path):
     batch = _batch_function(ROOT / "extract_LytRdr_ALTO_2_TXT.py", "parse_alto_xml", ET=ET)(str(alto))
     assert batch == parse_alto_xml_lines(str(alto))
     assert batch[0] == ["Bez souřadnic"]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"<alto><not-closed>",
+        b'<alto xmlns="http://www.loc.gov/standards/alto/ns-v4#"><Layout/></alto>',
+        b'<alto xmlns="http://www.loc.gov/standards/alto/ns-v4#"><Layout><Page WIDTH="wide"/></Layout></alto>',
+    ],
+)
+def test_an_alto_that_cannot_be_read_fails_on_both_sides(tmp_path, content):
+    """Broken XML, no <Page>, a page size that is not a number: the service's strict parse refuses the
+    upload (422) and the batch's LayoutReader parse fails the page (D13). The batch used to read each
+    as an empty page and count it a success."""
+    from service.utils import AltoUnreadable, parse_alto_xml_lines
+
+    alto = tmp_path / "DOC9-1.alto.xml"
+    alto.write_bytes(content)
+    with pytest.raises(AltoUnreadable):
+        parse_alto_xml_lines(str(alto), strict=True)
+    with pytest.raises(ValueError):
+        _batch_function(ROOT / "extract_LytRdr_ALTO_2_TXT.py", "parse_alto_xml", ET=ET)(str(alto))
 
 
 def test_a_layoutreader_out_of_memory_fails_the_page_on_both_sides(tmp_path):

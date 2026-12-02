@@ -259,11 +259,26 @@ class TestParseAltoEdgeCases:
         lines, _b, _d = parse_alto_xml(path)
         assert lines == ["Příkop — naleziště"]
 
-    def test_malformed_xml_returns_empty(self, tmp_path):
-        """A broken XML file is handled gracefully (no exception, empty result)."""
-        path = _write(tmp_path, "broken.alto.xml", "<alto><not-closed>")
-        lines, boxes, dims = parse_alto_xml(path)
-        assert lines == [] and boxes == [] and dims == (0, 0)
+    @pytest.mark.parametrize(
+        "content, why",
+        [
+            ("<alto><not-closed>", "not well-formed XML"),
+            (f'<alto xmlns="{NS}"><Layout/></alto>', "no <Page> element"),
+            (_alto_doc("", width="wide"), "WIDTH or HEIGHT that is not a number"),
+        ],
+    )
+    def test_a_file_that_is_not_readable_alto_fails_the_page(self, tmp_path, content, why):
+        """D13, as the service's parse_alto_xml_lines(strict=True): a broken file, one without <Page> or
+        with a page size that is not a number raises, and the page fails. It used to come back empty and
+        was written as an empty page, counted a success: a broken file read as a blank page."""
+        path = _write(tmp_path, "broken.alto.xml", content)
+        with pytest.raises(ValueError, match=why):
+            parse_alto_xml(path)
+
+    def test_a_page_without_text_still_comes_back_empty(self, tmp_path):
+        """A real blank page is not a broken one: no lines, the page's size kept."""
+        path = _write(tmp_path, "blank.alto.xml", _alto_doc("<TextBlock/>"))
+        assert parse_alto_xml(path) == ([], [], (1000, 1000))
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -309,3 +324,57 @@ class TestPostProcessText:
         boxes = [[0, 0, 0, 0], [0, 0, 0, 0]]
         out = post_process_text(lines, boxes)
         assert _nonspace(out) == _nonspace("".join(lines))
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# The stage: a page whose ALTO cannot be read fails it (D13, atrium-project#84)
+# ════════════════════════════════════════════════════════════════════════════
+import extract_LytRdr_ALTO_2_TXT as lytrdr  # noqa: E402  (after the import shim above)
+
+
+def test_an_unreadable_alto_page_writes_no_text(tmp_path):
+    """It used to be written as an empty page and counted a success: a broken file read as a blank page."""
+    broken = Path(_write(tmp_path, "bad-2.alto.xml", "<alto><not-closed>"))
+    assert lytrdr.extract_single_page(("bad", 2, str(broken), str(tmp_path / "out"))) is False
+    assert not (tmp_path / "out" / "bad" / "bad-2.txt").exists()
+
+
+def test_a_failed_page_fails_the_layoutreader_stage_and_writes_no_record_for_its_document(tmp_path, monkeypatch):
+    """D13: page 2 of `bad` is not readable ALTO. The stage exits 1 with `action_status: failed`, `bad` gets
+    no record and keeps no text of that page from an earlier run, and `good` is written. It used to exit 0
+    with the page written empty, and `bad`'s record was written as if whole."""
+    import json
+    import os
+    import types
+
+    monkeypatch.chdir(tmp_path)
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    monkeypatch.setenv("DOCUMENT_JSON_DIR", str(docs))
+    out_dir = tmp_path / "PAGE_TXT_LR"
+    blank = _alto_doc("<TextBlock/>")  # a page without text: ordered without the model
+    rows = ["file,page,textlines,illustrations,graphics,strings,path"]
+    for doc, page, content in (("good", 1, blank), ("bad", 1, blank), ("bad", 2, "<alto><not-closed>")):
+        (tmp_path / doc).mkdir(exist_ok=True)
+        rows.append(f"{doc},{page},0,0,0,0,{_write(tmp_path / doc, f'{doc}-{page}.alto.xml', content)}")
+    stale = out_dir / "bad" / "bad-2.txt"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("text of an earlier run", encoding="utf-8")
+    st = stale.stat()
+    os.utime(stale, ns=(st.st_atime_ns, st.st_mtime_ns - 60 * 10**9))  # older than its ALTO
+    csv_path = tmp_path / "stats.csv"
+    csv_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    monkeypatch.setattr(lytrdr, "OUTPUT_TEXT_DIR", str(out_dir))
+    # The sequential (CUDA) path, without a model: no page here reaches it.
+    monkeypatch.setattr(lytrdr, "torch", types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: True)))
+    monkeypatch.setattr(lytrdr, "init_worker", lambda: None)
+    monkeypatch.setattr(lytrdr, "tqdm", lambda iterable, **_kw: iterable)  # whatever other modules left
+
+    assert lytrdr.main(["--input-csv", str(csv_path)]) == 1
+
+    assert not stale.exists() and (out_dir / "bad" / "bad-1.txt").exists()
+    assert sorted(p.name for p in docs.iterdir()) == ["good.document.json"]
+    (paradata,) = (tmp_path / "paradata").glob("*.json")
+    record = json.loads(paradata.read_text(encoding="utf-8"))
+    assert record["action_status"] == "failed"
+    assert [s["file"] for s in record["skipped_files_detail"]] == ["bad-2.alto.xml"]

@@ -8,12 +8,10 @@
 name: Security & Supply-chain
 
 on:
+  # No tag or release trigger: release.yml checks a version tag's version and scans its images before
+  # publishing, and a release created with GITHUB_TOKEN starts no workflow.
   pull_request:
     branches: [test, master]
-  push:
-    tags: ['v*']
-  release:
-    types: [published]
   schedule:
     - cron: "0 6 * * 1"   # weekly re-scan of the published image (new CVEs land continuously)
   workflow_dispatch:

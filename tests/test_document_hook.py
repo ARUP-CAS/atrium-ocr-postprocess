@@ -177,22 +177,87 @@ def test_pages_and_content_force_single_page_collapses_rows(tmp_path):
     assert content == {"text": "Page one text\n\nPage two text\n\nPage three text"}
 
 
-def test_pages_and_content_force_single_page_skips_unreadable_pages_without_duplication(tmp_path):
-    # Only page 1 is actually written to disk; page 2 is missing (e.g. its
-    # extraction failed) and must be skipped, not guessed at or duplicated.
+@pytest.mark.parametrize("force_single_page", [False, True])
+def test_pages_and_content_refuse_a_listed_page_without_text(tmp_path, force_single_page):
+    """D13: page 2 is listed and has no text (its extraction failed). A record without it would be a
+    partial document, so this raises instead. It used to leave the page out of `pages[]` and of
+    `content.text` in silence, and the record was written as if whole."""
     _write_pages(tmp_path, "doc3", {1: "Only readable page"})
 
-    pages, content = pages_and_content_from_text(str(tmp_path), "doc3", [1, 2], force_single_page=True)
-
-    assert len(pages) == 1
-    assert content == {"text": "Only readable page"}
+    with pytest.raises(FileNotFoundError, match="page 2 of doc3"):
+        pages_and_content_from_text(str(tmp_path), "doc3", [1, 2], force_single_page=force_single_page)
 
 
-def test_pages_and_content_force_single_page_no_readable_pages_yields_no_rows(tmp_path):
-    pages, content = pages_and_content_from_text(str(tmp_path), "doc4", [1, 2], force_single_page=True)
+def test_pages_and_content_refuse_a_document_with_no_page_text(tmp_path):
+    with pytest.raises(FileNotFoundError, match="page 1 of doc4"):
+        pages_and_content_from_text(str(tmp_path), "doc4", [1, 2], force_single_page=True)
 
-    assert pages == []
-    assert content == {"text": None}
+
+# ── D13: what a reading lost, what it left out by design, and what fails a batch stage ──
+
+
+def _read_document(notes):
+    import text_formats
+
+    return text_formats.TextDocument(kind="txt", media_type="text/plain", pages=[], notes=list(notes))
+
+
+def test_recovered_and_dropped_content_is_content_loss_but_replacement_characters_are_not():
+    """Every lossy reader note but `decode_replacement` fails the document, as atrium-digital-convert's
+    `_fail_on_loss`: recovered XML, a CSV re-read without quoting and dropped characters used to pass."""
+    doc = _read_document(
+        [
+            "xml_recovered",
+            "csv_unbalanced_quote",
+            "lone_surrogates_dropped=3",
+            "decode_replacement",
+            "encoding_detected",
+        ]
+    )
+    assert document_hook.content_loss_reasons(doc) == [
+        "xml_recovered",
+        "csv_unbalanced_quote",
+        "lone_surrogates_dropped",
+    ]
+    import text_formats
+
+    lossy = {prefix.rstrip("=") for prefix in text_formats.LOSSY_NOTE_PREFIXES} | set(text_formats.LOSSY_PAGE_FLAGS)
+    assert lossy - document_hook.CONTENT_LOSS_NOTES == {"decode_replacement"}
+
+
+def test_the_parts_not_read_by_design_become_sampled_limit_notes_for_both_entry_points():
+    from atrium_limits import LimitNotes
+
+    notes = document_hook.not_read_limits(
+        ["headers_footers_not_read=2", "email_attachments_skipped=1", "bundle_ignored=4", "docx_footnotes=3", "x"]
+    )
+    assert [(n["limit"], n["effect"], n["count"]) for n in notes] == [
+        ("headers_footers_not_read", "sampled", 2),
+        ("email_attachments_skipped", "sampled", 1),
+        ("bundle_ignored", "sampled", 4),
+    ]
+    run = ParadataLogger("ocr-postprocess", {}, paradata_dir=None)
+    run.note_limits(notes)  # the batch (text_split.py): a sampled note is recorded, never refused
+    assert [n["limit"] for n in run.limits] == [
+        "headers_footers_not_read",
+        "email_attachments_skipped",
+        "bundle_ignored",
+    ]
+    service = LimitNotes()
+    service.extend(notes)  # /process
+    assert [n["count"] for n in service.as_list()] == [2, 1, 4]
+
+
+def test_a_skip_that_is_not_a_resume_fails_the_stage():
+    run = ParadataLogger("ocr-postprocess", {}, paradata_dir=None)
+    skips = document_hook.StageSkips(run)
+    skips.skip("/data/doc-1.csv", "output already exists (resume)", resume=True)
+    assert skips.exit_status(2) == 0 and run.action_status == "completed"
+    skips.skip("/data/doc-2.alto.xml", "unreadable")
+    assert skips.exit_status(2) == 1
+    run.finalize()
+    assert run.record["action_status"] == "failed" and "1 of 2 input(s) failed (doc-2.alto.xml)" in run.record["error"]
+    assert [s["file"] for s in run.record["skipped_files_detail"]] == ["doc-1.csv", "doc-2.alto.xml"]
 
 
 # ── (atrium-project#10 D4) the Layer D validation gate at the chokepoint ─────
@@ -241,6 +306,35 @@ def test_invalid_inherited_baseline_warns_but_still_accretes(tmp_path, capsys):
     assert record["pages"][0]["quality_band"] == "Clear"
     # Its own output gate was downgraded to a warning, since the defect is inherited.
     assert "downgraded" in err
+
+
+def test_the_batch_pipelines_first_record_is_not_judged_as_a_seed(tmp_path, capsys):
+    """The batch pipeline's first stage writes the source, origin included, before any block: the
+    record has a seed's keys only. Checked as a seed, it failed (a seed may not name its origin),
+    and every later stage warned about an invalid baseline and let its own output through with a
+    warning. Checked against the full schema it is valid, so the next stage's gate still raises."""
+    doc_dir = str(tmp_path)
+    _write_raw_record(
+        document_path(doc_dir, "CTX03"),
+        {
+            "schema_version": "2.0",
+            "record_type": "atrium-document",
+            "doc_id": "CTX03",
+            "source": {
+                "sha512": "c" * 128,
+                "filename": "CTX03.xml",
+                "media_type": "application/alto+xml",
+                "page_count": 1,
+                "origin": "legacy",
+            },
+        },
+    )
+
+    write_document_block(doc_dir, "CTX03", merge_blocks={"pages": [{"page": "1", "quality_band": "Clear"}]})
+    assert "WARNING" not in capsys.readouterr().err
+
+    with pytest.raises(jsonschema.ValidationError):
+        write_document_block(doc_dir, "CTX03", merge_blocks={"pages": [{"page": "1", "quality_score": 42}]})
 
 
 def test_invalid_own_output_raises_and_emits_no_record(tmp_path):

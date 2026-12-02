@@ -236,7 +236,8 @@ or TXT per scan) becomes one multi-page document. Export metadata (`mets.xml`, `
 `metadata.xml`, METS/OPC/manifest roots), `__MACOSX/`, hidden files, images, READMEs and unknown types
 are ignored. When one page is exported in several formats (`page/0001.xml` and `alto/0001.xml`),
 the first of PAGE XML, ALTO, ABBYY, hOCR, DjVu, Tesseract TSV, TEI, JSON, … TXT is read and the others
-are counted. PDFs and nested containers are not read inside a bundle (a PDF is only read in its
+are counted (`bundle_duplicates_skipped=N`). These copies and the ignored members (`bundle_ignored=N`) are
+recorded in the paradata `limits` (`sampled`). PDFs and nested containers are not read inside a bundle (a PDF is only read in its
 isolated process); a member that fails is skipped and named in the notes, and the document fails
 (`content_lost`, below). Page labels are the member paths relative to their common folder, without the extension
 (`0001`, or `0001/2` for the second page of a multi-page member). Member names are never used as
@@ -277,10 +278,11 @@ formatting counts). Deleted revisions and the VML fallback copies of text boxes 
 * `page` (default): a footnote's lines end the page that references it, as in print; endnotes end the
   document.
 * `end`: every note at the end of the document, in reference order.
-* `skip`: not read (counted, `notes_not_read=N`).
+* `skip`: not read (counted, `notes_not_read=N`, and recorded in the paradata `limits`, `sampled`).
 
 Word's separator notes are recognised by their `w:type`, not by their conventional ids. Headers and
-footers are not read; the parts that hold text are counted (`headers_footers_not_read=N`).
+footers are not read; the parts that hold text are counted (`headers_footers_not_read=N`) and recorded in
+the paradata `limits` (`sampled`).
 
 ## 3. Normalisation (the line invariant)
 
@@ -290,8 +292,9 @@ footers are not read; the parts that hold text are counted (`headers_footers_not
   shift line numbers.
 * NFC; the ligatures U+FB00–FB06 are expanded.
 * zero-width, BOM and bidi controls are removed (ZWJ/ZWNJ kept); NBSP-like spaces become spaces.
-* C0/C1 control characters except tab, and lone UTF-16 surrogates, are removed (a surrogate used to
-  fail the whole document's page write; now it is counted, `lone_surrogates_dropped=N`).
+* C0/C1 control characters except tab are removed. A lone UTF-16 surrogate cannot be written as text
+  and is dropped (`lone_surrogates_dropped=N`), which fails the file (`content_lost`, §4): a character
+  of the input is gone.
 * a soft hyphen, or PDFium's `\x02` hyphen marker, at the end of a line becomes `-`, and is dropped
   anywhere else.
 * the line is stripped.
@@ -323,27 +326,26 @@ encoding used is reported per file. The stats stage decodes page files with the 
 
 ## 4. Limits and failure handling
 
-Each file is processed on its own, and a failure costs only that file. It gets a row in
-`ingest_report.csv` with its reason code, a `skipped_files_detail` entry in paradata, and the run
-continues. A file read with content left out (records, rows, members, messages or pages skipped, a cell's
-text missing, repeated cells capped: `document_hook.CONTENT_LOSS_NOTES`) fails with `content_lost`, as the
-service's 422, so nothing of it is written (D13, atrium-project#84). A file whose text may only be altered
-(recovered XML, replaced or dropped characters, an unbalanced quote) is `partial` (below): written and processed
-downstream, its reasons listed. `--strict` (or `STRICT = true`) makes `text_split.py` exit 1 if any
-file failed or was read partially, and `extract_TEXT_2_TXT.py` exit 1 if a page or a document record
-failed; `--no-strict` overrides the config, and `run_pipeline.py` passes either flag through. A
-strict failure stops the pipeline after that stage.
+Each file is processed on its own, and a file that fails gets a row in `ingest_report.csv` with its reason
+code, a `skipped_files_detail` entry in paradata, and no pages and no record; the other files are still read.
+Then the stage fails: `text_split.py` exits 1 with `action_status: failed`, and `run_pipeline.py` stops there.
+So does `extract_TEXT_2_TXT.py` when a page, a line table or a document record fails.
+A file whose reading left content out or recovered it (records, rows, members, messages or pages skipped, a
+cell's text missing, repeated cells capped, XML read in recovery mode, a CSV re-read without its quoting,
+characters dropped: `document_hook.CONTENT_LOSS_NOTES`) fails with `content_lost`, as the service's 422. A file
+whose undecodable bytes became U+FFFD (`decode_replacement`) is `partial` (below): written and processed
+downstream, its reason listed; it does not fail the stage, as atrium-digital-convert keeps it too.
 
-| `[TEXT_INGEST]` key  | Default | Guards against                                                                                                                                |
-|----------------------|---------|-----------------------------------------------------------------------------------------------------------------------------------------------|
-| `MAX_FILE_MB`        | 256     | oversized files (`too_large`); also the most a gzip/bzip2/xz file may decompress to                                                           |
-| `ZIP_MAX_MEMBERS`    | 10000   | ZIP containers and bundles with absurd member counts (`zip_limits_exceeded`)                                                                  |
-| `ZIP_MAX_TOTAL_MB`   | 1024    | zip bombs: declared unpacked size, checked **before** anything is read; also the text a spreadsheet may expand to                             |
-| `ZIP_MAX_MEMBER_MB`  | 256     | one huge member                                                                                                                               |
-| `ZIP_MAX_RATIO`      | 200     | compression ratio of ZIP members over 1 MiB, and of a gzip/bzip2/xz stream (`zip_limits_exceeded`)                                            |
-| `MAX_PAGES`          | 20000   | page-count bombs (`too_large`)                                                                                                                |
-| `MAX_LINES_PER_PAGE` | 100000  | a real page over it is refused; a block over it (a sheet, a JSON child, a form-feed section) continues on pages labelled `<label>+1`, `+2`, … |
-| `READER_TIMEOUT_S`   | 300     | a PDF that hangs PDFium. PDFs are read in a **separate process**, so a crash or hang costs one file (`timeout`, `reader_crashed`)             |
+| `[TEXT_INGEST]` key  | Default | Guards against                                                                                                                                                         |
+|----------------------|---------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `MAX_FILE_MB`        | 256     | oversized files (`too_large`); also the most a gzip/bzip2/xz file may decompress to                                                                                    |
+| `ZIP_MAX_MEMBERS`    | 10000   | ZIP containers and bundles with absurd member counts (`zip_limits_exceeded`)                                                                                           |
+| `ZIP_MAX_TOTAL_MB`   | 1024    | zip bombs: declared unpacked size, checked **before** anything is read; also the text a spreadsheet may expand to                                                      |
+| `ZIP_MAX_MEMBER_MB`  | 256     | one huge member                                                                                                                                                        |
+| `ZIP_MAX_RATIO`      | 200     | compression ratio of ZIP members over 1 MiB, and of a gzip/bzip2/xz stream (`zip_limits_exceeded`)                                                                     |
+| `MAX_PAGES`          | 20000   | page-count bombs (`too_large`)                                                                                                                                         |
+| `MAX_LINES_PER_PAGE` | 100000  | a real page over it is refused; a block over it (a sheet, a JSON child, a form-feed section) continues on pages labelled `<label>+1`, `+2`, …                          |
+| `READER_TIMEOUT_S`   | 300     | a PDF that hangs PDFium. PDFs are read in a **separate process**, so a crash or hang fails that file only, and the others are still read (`timeout`, `reader_crashed`) |
 
 Each of these keys is also an environment setting: `ATRIUM_TEXT_INGEST_<KEY>`, e.g.
 `ATRIUM_TEXT_INGEST_MAX_PAGES=500`. The variable wins over the config file, the file over the default above; a
@@ -355,7 +357,7 @@ notes), and the service refuses it (422 `limit_exceeded`). A PDF page's text lay
 
 XML is parsed without entity resolution, DTD loading or network access, and with libxml2's size and
 depth limits on. A document that declares entities is refused (`xml_entity_declaration`). Broken XML
-gets one retry in recovery mode, noted `xml_recovered` (`partial`) — except the `<name>…</n>` quirk
+gets one retry in recovery mode, noted `xml_recovered`, which fails the file (`content_lost`) — except the `<name>…</n>` quirk
 of older TEITOK exports, which is repaired exactly (noted `name_close_repaired`) because recovery may
 drop text. Encrypted inputs are refused (`encrypted`): password PDFs, ZIP members with the encryption
 flag, ODF with `encryption-data`, and DRM-protected EPUB chapters (EPUB font obfuscation alone is
@@ -386,23 +388,27 @@ full re-run over unchanged inputs skips them again, and a changed page is proces
 
 `ingest_report.csv`, one row per input file:
 
-| Column                                              | Content                                                                                                                |
-|-----------------------------------------------------|------------------------------------------------------------------------------------------------------------------------|
-| `filename`, `doc_id`                                | the input file and its document id                                                                                     |
-| `status`                                            | `ok`; `partial` (read, text possibly altered); `error` (refused, failed or content left out); `ignored` (not read, §4) |
-| `reason`                                            | `error`: the reason code; `partial`: the lossy notes, `;`-joined; `ignored`: why, in words                             |
-| `kind`, `media_type`, `encoding`                    | the detected format (§1), its media type, the text encoding used                                                       |
-| `pages`, `lines`, `chars`                           | counts of the pages written and their non-blank lines and characters                                                   |
-| `pages_no_text`, `pages_garbled`, `pages_ocr_layer` | pages without a text line; PDF pages whose text layer is `garbled` / `ocr`                                             |
-| `origin`, `sha512`                                  | the origin resolved (§6), in the input's own spelling, and the file's SHA-512                                          |
-| `notes`                                             | the reader's notes and the stage's own, `; `-joined                                                                    |
+| Column                                              | Content                                                                                                                                             |
+|-----------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------|
+| `filename`, `doc_id`                                | the input file and its document id                                                                                                                  |
+| `status`                                            | `ok`; `partial` (read, undecodable bytes replaced by U+FFFD); `error` (refused, failed, or content left out or recovered); `ignored` (not read, §4) |
+| `reason`                                            | `error`: the reason code; `partial`: `decode_replacement`; `ignored`: why, in words                                                                 |
+| `kind`, `media_type`, `encoding`                    | the detected format (§1), its media type, the text encoding used                                                                                    |
+| `pages`, `lines`, `chars`                           | counts of the pages written and their non-blank lines and characters                                                                                |
+| `pages_no_text`, `pages_garbled`, `pages_ocr_layer` | pages without a text line; PDF pages whose text layer is `garbled` / `ocr`                                                                          |
+| `origin`, `sha512`                                  | the origin resolved (§6), in the input's own spelling, and the file's SHA-512                                                                       |
+| `notes`                                             | the reader's notes and the stage's own, `; `-joined                                                                                                 |
 
 The lossy notes are `xml_recovered`, `decode_replacement`, `jsonl_bad_records=N`,
 `csv_unbalanced_quote` (a stray `"`: re-read without quoting), `tsv_bad_rows=N`,
 `xlsx_bad_shared_string`, `sheet_repeat_capped` (an ODS repeat over 100), `zip_members_skipped=N`,
 `epub_spine_skipped=N`, `email_bad_messages=N`, `lone_surrogates_dropped=N`, and the page flag
-`page_load_failed`. Everything else in `notes` is informational (`encoding_detected`,
-`decompressed:gzip`, `bundle_members=N`, `docx_footnotes=N`, `xlsx_hidden_sheets=N`,
+`page_load_failed`. Every one but `decode_replacement` fails the file (`content_lost`). The notes of the
+parts a reader leaves out by design are recorded in the paradata `limits` (effect `sampled`), on the command
+line and in the service alike: `headers_footers_not_read=N`, `notes_not_read=N`,
+`email_attachments_skipped=N`, `bundle_ignored=N`, `bundle_duplicates_skipped=N` and
+`epub_spine_non_html=N` (`document_hook.NOT_READ_NOTES`). Everything else in `notes` is informational
+(`encoding_detected`, `decompressed:gzip`, `bundle_members=N`, `docx_footnotes=N`, `xlsx_hidden_sheets=N`,
 `ods_values_as_stored=N`, …).
 
 `pages_report.csv`, one row per written page: `file`, `page` (1..N), `page_label`, `text_layer` and
@@ -528,20 +534,23 @@ shaped like the batch path (any common encoding, cp1250 first), and a form feed 
 
 The readers use the config's `[TEXT_INGEST]` settings and `[DOCUMENT].SOURCE_ORIGIN(_BY_KIND)`, read
 from `LANGID_CONFIG` once at start-up; a malformed value fails the start. `KEEP_BLANK_LINES` applies
-here as on the batch path, `STRICT` is batch-only, and the `DOCUMENT_SOURCE_ORIGIN` env var is not read. Errors
+here as on the batch path, and the `DOCUMENT_SOURCE_ORIGIN` env var is not read. Errors
 name the reason code: `415` `unsupported_media_type` for a file of a kind this service does not read, `422` for a
 supported kind that cannot be read, a document without a single text line included (`no_text`), and `501` when a
 reader's optional dependency is not installed; the HTTP column of §4 lists them. A read that left content out is
 refused as on the batch path (422 `content_lost`; `sheet_repeat_capped` and a ZIP member over `MAX_FILE_MB` as
-422 `limit_exceeded`); a read whose text may only be altered, which the batch marks `partial`, answers 200. A born-digital upload's lines accrete into the record
+422 `limit_exceeded`), and so is a read that recovered content (recovered XML, a CSV re-read without its quoting,
+dropped characters: 422 `content_lost`); a read whose undecodable bytes became U+FFFD, which the batch marks
+`partial`, answers 200. The parts a reader leaves out by design are in `limits_applied` (`sampled`), as in the
+batch paradata. A born-digital upload's lines accrete into the record
 sent as `document_json` (or under its deprecated name `document_record`) like any other's, with
 `text_source: text-layer`.
 
 ## 8. Known limitations
 
 * The ALTO methods: a namespace-less ALTO file, and any other `.xml` in the ALTO input directory
-  (PAGE XML, TEI), is skipped by `page_split.py` with its root named, and gets no page files and no
-  document record; the run goes on. Read such files with text-lines, or through the service. The ALTO methods
+  (PAGE XML, TEI), fails in `page_split.py` with its root named: it gets no page files and no document
+  record, and the stage exits 1. Read such files with text-lines, or through the service. The ALTO methods
   keep `ABBYY-ALTO` as the
   default origin whatever engine the file names; set `SOURCE_ORIGIN = ocr:<engine>` for other exports.
 * The alto-tools extractor joins a line that ends in `-`, `–` or `—` with the next one and drops the
@@ -549,7 +558,7 @@ sent as `document_json` (or under its deprecated name `document_record`) like an
 * PDF: no OCR (image-only pages are reported, not recognised) and no multi-column reordering.
   Annotations and form fields are not read. A page's `/Rotate` is not part of `rotated_text`.
 * DOCX/ODT: style-inherited page breaks, headers/footers and comments are not read (headers and
-  footers are counted). Charts, SmartArt and embedded objects are not read.
+  footers are counted, and recorded in the paradata `limits`). Charts, SmartArt and embedded objects are not read.
 * ODS: every non-empty cell is read as the sheet displays it, a formula as its cached result.
 * XLSX: formulas contribute their cached text result only; numbers, dates and booleans are not read
   here, since an XLSX stores raw values and a number format. atrium-digital-convert reads an XLSX

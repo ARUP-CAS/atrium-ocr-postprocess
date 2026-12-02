@@ -111,10 +111,27 @@ def test_missing_csv_and_missing_columns(workdir, monkeypatch):
     assert ext.main(["--input-csv", str(bad)]) == 1
 
 
-def test_unreadable_page_is_skipped_not_fatal(workdir, monkeypatch):
-    out, _ = _setup(workdir, monkeypatch, {("d", 1): b"ok\n", ("d", 2): bytes(range(256)) * 4})
-    assert ext.main([]) == 0
+def _paradata(workdir):
+    import json
+
+    (path,) = (workdir / "paradata").glob("*.json")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_an_unreadable_page_fails_the_stage_and_its_document(workdir, monkeypatch):
+    """D13: the page fails, so its document gets no line table and no record, and the stage exits 1 with
+    `action_status: failed`. It used to be a skip, with exit 0 and the document's table written without it."""
+    out, lines_dir = _setup(
+        workdir, monkeypatch, {("d", 1): b"ok\n", ("d", 2): bytes(range(256)) * 4, ("e", 1): b"jiny\n"}
+    )
+    (out / "d").mkdir(parents=True)
+    (out / "d" / "d-2.txt").write_text("text of an earlier run", encoding="utf-8")
+    assert ext.main([]) == 1
     assert (out / "d" / "d-1.txt").exists() and not (out / "d" / "d-2.txt").exists()
+    assert not (lines_dir / "d.csv").exists() and (lines_dir / "e.csv").exists()
+    paradata = _paradata(workdir)
+    assert paradata["action_status"] == "failed"
+    assert [s["file"] for s in paradata["skipped_files_detail"]] == ["d-2.txt"]
 
 
 def test_document_record_is_schema_valid(workdir, monkeypatch):
@@ -134,7 +151,9 @@ def test_document_record_is_schema_valid(workdir, monkeypatch):
 # ── (#31 Phase 4) per-document isolation, labels per directory, strictness ────
 
 
-def test_a_failing_document_record_costs_that_document_only(workdir, monkeypatch):
+def test_a_failing_document_record_fails_that_document_and_the_stage(workdir, monkeypatch):
+    """D13: the document whose record fails keeps no line table either; the others are written, and the
+    stage exits 1. It used to exit 0 unless --strict."""
     out, lines_dir = _setup(workdir, monkeypatch, {("a", 1): b"jedna\n", ("b", 1): b"dva\n"}, json_dir=str(workdir))
     calls = []
 
@@ -144,9 +163,10 @@ def test_a_failing_document_record_costs_that_document_only(workdir, monkeypatch
             raise ValueError("does not validate")
 
     monkeypatch.setattr(ext.document_hook, "write_document_block", record)
-    assert ext.main([]) == 0
+    assert ext.main([]) == 1
     assert calls == ["a", "b"] and (lines_dir / "b.csv").exists() and (out / "b" / "b-1.txt").exists()
-    assert ext.main(["--strict"]) == 1
+    assert not (lines_dir / "a.csv").exists()
+    assert _paradata(workdir)["action_status"] == "failed"
 
 
 def test_an_unreadable_stats_csv_stops_the_stage_with_a_message(workdir, monkeypatch, capsys):
@@ -182,13 +202,14 @@ def test_a_damaged_pages_report_costs_only_the_labels(workdir, monkeypatch):
     assert _table(lines_dir / "a.csv")[0]["page_label"] == "1"
 
 
-def test_strict_exit_code_from_the_flag_and_the_config(workdir, monkeypatch):
-    _setup(workdir, monkeypatch, {("a", 1): b"x\n"})
+def test_a_missing_page_fails_the_stage_whatever_the_config_says(workdir, monkeypatch):
+    """Strict is the only behaviour (D13): the `[TEXT_INGEST].STRICT` key of an older config is not read,
+    and `--strict` / `--no-strict` are gone. A missing page file used to exit 0 by default."""
+    _setup(workdir, monkeypatch, {("a", 1): b"x\n"}, extra_ingest="STRICT = false")
     stats = workdir / "stats.csv"
     stats.write_text(stats.read_text(encoding="utf-8") + "gone,1,0,0,0,0,/nonexistent/gone-1.txt\n", encoding="utf-8")
-    assert ext.main([]) == 0
-    assert ext.main(["--strict"]) == 1
-    _setup(workdir, monkeypatch, {("a", 1): b"x\n"}, extra_ingest="STRICT = true")
-    stats.write_text(stats.read_text(encoding="utf-8") + "gone,1,0,0,0,0,/nonexistent/gone-1.txt\n", encoding="utf-8")
     assert ext.main([]) == 1
-    assert ext.main(["--no-strict"]) == 0
+    for flag in ("--strict", "--no-strict"):
+        with pytest.raises(SystemExit) as info:
+            ext.main([flag])
+        assert info.value.code == 2

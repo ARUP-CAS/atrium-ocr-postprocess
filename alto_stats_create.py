@@ -16,6 +16,10 @@ file.
 
 This CSV is the primary input for the next step in the pipeline
 
+A page file whose statistics cannot be read fails the stage (D13): its document gets no
+rows at all, the other documents' rows are written, the paradata say `failed` and the
+exit status is 1.
+
 
 Dependencies:
 - alto_tools.py (vendored in this repository; no external binary, no PATH lookup)
@@ -30,13 +34,15 @@ Example:
 
 import argparse
 import os
+import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import pandas as pd  # To easily create the final CSV
 
 import alto_tools  # Vendored `alto-tools -s` statistics path (issue #50)
+import document_hook
 from atrium_paradata import ParadataLogger
-from page_split import doc_page_from_path, page_sort_key
+from page_split import doc_page_from_path, page_sort_key, without_failed_documents
 
 
 def run_alto_tools_stats(xml_path):
@@ -61,7 +67,7 @@ def run_alto_tools_stats(xml_path):
     try:
         return alto_tools.statistics_from_file(xml_path)
     except Exception as e:
-        # Same outcome as the old CalledProcessError branch: warn, skip the file.
+        # The file fails, and with it its document's rows and the stage (main(), D13).
         print(f"⚠️ Error reading ALTO statistics from {xml_path}: {e}")
         return None
 
@@ -186,16 +192,18 @@ def main(argv=None):
     )
     _total_inputs = 0
     _read: list = []
+    _skips = document_hook.StageSkips(_logger)  # D13: a page file that fails fails the stage
 
     try:
         # --- 4. Process Subdirectories ---
         for subdir in subdirs:
             stats, doc_inputs, doc_skips = process_alto_files_with_alto_tools(subdir)
+            stats = without_failed_documents(stats, doc_skips)
             _read.extend(rec["path"] for rec in stats)
             _total_inputs += doc_inputs
             _logger.log_success("csv", count=len(stats))
             for sk in doc_skips:
-                _logger.log_skip(sk, "alto-tools statistics failed to parse this file")
+                _skips.skip(sk, "alto-tools statistics failed to parse this file")
             if stats:
                 # Convert the list of dictionaries into a pandas DataFrame
                 df = pd.DataFrame(stats)
@@ -211,11 +219,12 @@ def main(argv=None):
         # --- 5. Process Root Directory ---
         # After processing subdirs, process any .xml files in the root folder
         stats, doc_inputs, doc_skips = process_alto_files_with_alto_tools(args.input_folder)
+        stats = without_failed_documents(stats, doc_skips)
         _read.extend(rec["path"] for rec in stats)
         _total_inputs += doc_inputs
         _logger.log_success("csv", count=len(stats))
         for sk in doc_skips:
-            _logger.log_skip(sk, "alto-tools statistics failed to parse this file")
+            _skips.skip(sk, "alto-tools statistics failed to parse this file")
 
         if stats:
             df = pd.DataFrame(stats)
@@ -230,9 +239,11 @@ def main(argv=None):
         if os.path.exists(args.output):
             _logger.add_output_files(args.output)
         print("Done.")
+        status = _skips.exit_status(_total_inputs)
     finally:
         _logger.finalize(input_total=_total_inputs)
+    return status
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

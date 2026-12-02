@@ -31,21 +31,26 @@ A page with no text is still written (an empty file), so page numbers stay faith
 to the source. Pages that are not native to the format are "blocks" (a sheet, a slide,
 a JSON child object, a form-feed section) — see docs/text_inputs.md for the matrix.
 
-Robustness: every file is processed independently and a failure costs that file
-only (its row in ingest_report.csv names the reason code); PDFs are read in an
-isolated child process with a timeout. A file read with a possible loss (recovered
-XML, a skipped bundle member, a bad JSONL record) is `partial`: written and processed
-downstream, its reasons listed. Each document's pages are written into
+Robustness: every file is processed independently (its row in ingest_report.csv names
+the reason code of a failure); PDFs are read in an isolated child process with a
+timeout. A file that is refused or fails, or whose reading left content out or
+recovered it (`document_hook.CONTENT_LOSS_NOTES`: a bad JSONL record, a skipped bundle
+member, recovered XML, a CSV re-read without its quoting, dropped characters), fails the
+stage (D13, atrium-project#84): it gets no pages and no record, the other files are still
+split, the paradata say `failed` and the exit status is 1. A file whose undecodable bytes
+became U+FFFD (`decode_replacement`) is `partial`: written and processed downstream, its
+reason listed; it does not fail the stage. What the reader leaves out by design
+(`document_hook.NOT_READ_NOTES`: page headers and footers, e-mail attachments, the
+metadata files of a ZIP bundle, ...) is recorded in the paradata `limits` (`sampled`).
+Each document's pages are written into
 `.tmp-<doc_id>/` and renamed in place of `<doc_id>/` (the old one set aside as
 `.old-<doc_id>/` and removed); only a directory that holds nothing but this
 document's page files is ever replaced or removed, so a document id can never delete
 anything else. When a document fails, its pages from an earlier run are removed
 (`stale_pages_removed`), so later stages never read pages its report calls failed.
-Exit status is 0 unless --strict (or [TEXT_INGEST].STRICT) is set and a file failed
-or was read partially.
 
 Usage:
-    python text_split.py <input_dir> <output_dir> [--source-origin ORIGIN] [--strict | --no-strict]
+    python text_split.py <input_dir> <output_dir> [--source-origin ORIGIN]
 """
 
 from __future__ import annotations
@@ -296,13 +301,6 @@ def _parse_args(argv=None) -> argparse.Namespace:
             "DOCUMENT_SOURCE_ORIGIN env var > [DOCUMENT].SOURCE_ORIGIN_BY_KIND > [DOCUMENT].SOURCE_ORIGIN."
         ),
     )
-    parser.add_argument(
-        "--strict",
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help="Exit with status 1 if any input file failed or was read partially\n"
-        "(default: [TEXT_INGEST].STRICT, else false; --no-strict overrides the config).",
-    )
     return parser.parse_args(argv)
 
 
@@ -313,9 +311,6 @@ def main(argv=None) -> int:
     cfg.read(CONFIG_PATH, encoding="utf-8")
     try:
         limits, options = text_formats.load_settings(cfg)
-        strict = (
-            args.strict if args.strict is not None else text_formats.config_bool(cfg, "TEXT_INGEST", "STRICT", False)
-        )
         origin_by_kind = document_hook.parse_origin_by_kind(
             cfg.get("DOCUMENT", "SOURCE_ORIGIN_BY_KIND", fallback=""), text_formats.READERS
         )
@@ -338,7 +333,6 @@ def main(argv=None) -> int:
         config={
             "script": "text_split",
             "method": "text-lines",
-            "strict": bool(strict),
             "limits": {k: v for k, v in vars(limits).items()},
             "options": {k: list(v) if isinstance(v, tuple) else v for k, v in vars(options).items()},
             "source_origin_by_kind": origin_by_kind,
@@ -355,6 +349,7 @@ def main(argv=None) -> int:
     reserved: Dict[str, str] = {}
     docs_ok = failures = partials = 0
     used_pdf = used_detection = False
+    skips = document_hook.StageSkips(_logger)  # D13: a file that fails fails the stage
 
     try:
         for name, path in candidates:
@@ -395,9 +390,9 @@ def main(argv=None) -> int:
                     raise text_formats.IngestError("no_text", text_formats.no_text_message(doc))
                 lost = document_hook.content_loss_reasons(doc)
                 if lost:
-                    # Before the record and the pages are written: a read that left content out
-                    # fails the document, as the service's 422 `content_lost` (D13). What may only
-                    # be altered stays `partial` below (and `--strict` counts it).
+                    # Before the record and the pages are written: a read that left content out or
+                    # recovered it fails the document, as the service's 422 `content_lost` (D13).
+                    # Replacement characters (`decode_replacement`) stay `partial` below, not a failure.
                     raise text_formats.IngestError("content_lost", document_hook.content_loss_message(lost))
 
                 origin = resolve_text_source_origin(doc, configured_origin, args.source_origin, origin_by_kind)
@@ -423,6 +418,8 @@ def main(argv=None) -> int:
                     raise
                 _swap_in(args.output_dir, doc_id, staged)
                 _logger.add_output_files(os.path.join(args.output_dir, doc_id))
+                # What the reader leaves out by design (headers and footers, attachments, ...): `limits`.
+                _logger.note_limits(document_hook.not_read_limits(doc.notes))
                 for n, page in enumerate(doc.pages, 1):
                     page_rows.append(
                         {
@@ -450,16 +447,17 @@ def main(argv=None) -> int:
                 _append_note(row, exc.message)
                 if owned_id and _remove_stale_pages(args.output_dir, doc_id):
                     _append_note(row, "stale_pages_removed")
-                _logger.log_skip(name, f"{exc.code}: {exc.message}")
-                print(f"  -> skipped: {exc.code} — {exc.message}", file=sys.stderr)
-            except Exception as exc:  # writing pages or the record failed: this file only
+                skips.skip(name, f"{exc.code}: {exc.message}")
+                print(f"  -> failed: {exc.code} — {exc.message}", file=sys.stderr)
+            except Exception as exc:  # writing pages or the record failed: this file fails
                 failures += 1
                 row.update(status="error", reason="output_failed")
                 _append_note(row, f"{type(exc).__name__}: {exc}")
                 if owned_id and _remove_stale_pages(args.output_dir, doc_id):
                     _append_note(row, "stale_pages_removed")
-                _logger.log_skip(name, f"output_failed: {exc}")
+                skips.skip(name, f"output_failed: {exc}")
                 print(f"  -> failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        status = skips.exit_status(len(candidates))
     finally:
         _write_csv(os.path.join(args.output_dir, INGEST_REPORT), INGEST_COLUMNS, ingest_rows)
         _write_csv(os.path.join(args.output_dir, PAGES_REPORT), PAGES_COLUMNS, page_rows)
@@ -478,7 +476,7 @@ def main(argv=None) -> int:
         f"\nDone: {docs_ok} document(s) split, {failures} failed, {len(ignored)} ignored{partial_note}. "
         f"See {os.path.join(args.output_dir, INGEST_REPORT)}."
     )
-    return 1 if (strict and (failures or partials)) else 0
+    return status
 
 
 if __name__ == "__main__":

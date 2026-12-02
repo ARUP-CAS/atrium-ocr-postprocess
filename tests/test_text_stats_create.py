@@ -143,3 +143,33 @@ def test_main_names_its_files_as_entries_not_in_config(tmp_path, monkeypatch):
         {"name": "stats.csv", "sha512": hashlib.sha512(out.read_bytes()).hexdigest(), "stored": False}
     ]
     assert str(tmp_path) not in json.dumps(data)
+
+
+def test_a_page_file_that_cannot_be_used_fails_the_stage_and_its_document_gets_no_rows(tmp_path, monkeypatch):
+    """D13: `doc/notes.txt` has no page number classify could address and `bad/` cannot be listed, so
+    `doc` and `bad` get no row at all, `good` is written, the paradata say `failed` and the exit status
+    is 1. Both used to be skips with exit 0, and `doc` reached the extract stage without that file."""
+    import json
+
+    monkeypatch.chdir(tmp_path)
+    root = tmp_path / "PAGE_TEXT"
+    _write(root / "good" / "good-1.txt", "x\n")
+    _write(root / "doc" / "doc-1.txt", "ok\n")
+    _write(root / "doc" / "notes.txt", "no page suffix\n")
+    _write(root / "bad" / "bad-1.txt", "y\n")
+    real = text_stats_create.os.scandir
+
+    def scandir(path):
+        if str(path).endswith("bad"):
+            raise PermissionError("denied")
+        return real(path)
+
+    monkeypatch.setattr(text_stats_create.os, "scandir", scandir)
+    out = tmp_path / "stats.csv"
+    assert text_stats_create.main([str(root), "-o", str(out)]) == 1
+    with open(out, encoding="utf-8", newline="") as fh:
+        assert [r["file"] for r in csv.DictReader(fh)] == ["good"]
+    record = json.loads(next((tmp_path / "paradata").glob("*.json")).read_text(encoding="utf-8"))
+    assert record["action_status"] == "failed"
+    assert sorted(s["file"] for s in record["skipped_files_detail"]) == ["bad", "notes.txt"]
+    assert text_stats_create.document_of(str(root / "loose-3.txt"), str(root)) == "loose"

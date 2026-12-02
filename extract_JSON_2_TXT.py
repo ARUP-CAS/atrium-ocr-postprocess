@@ -15,6 +15,10 @@ file, so a split page is read from its own page object only — Azure's
 whole-document ``analyzeResult.content`` no longer opens every page — and a
 line's words are not repeated after the line (text_formats.json_text_lines,
 the rules the text-lines method uses for the same JSON).
+
+(D13, atrium-project#84) A page that fails fails the stage: its text from an
+earlier run is removed, its document gets no record, the paradata say `failed`
+and the exit status is 1. A page whose text is already current is a resume.
 """
 
 import argparse
@@ -22,6 +26,7 @@ import concurrent.futures
 import configparser
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any, List, Optional, Set
 
@@ -198,7 +203,7 @@ def _parse_args(argv: Optional[list] = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: Optional[list] = None) -> None:
+def main(argv: Optional[list] = None) -> int:
     args = _parse_args(argv)
     force_single_page = args.force_single_page if args.force_single_page is not None else FORCE_SINGLE_PAGE_DEFAULT
     # (#31 Phase 5) --input-csv: run_pipeline passes its --input-csv here too.
@@ -218,7 +223,7 @@ def main(argv: Optional[list] = None) -> None:
 
     if not tasks:
         print("No pages to extract.")
-        return
+        return 0
 
     _logger = ParadataLogger(
         program="ocr-postprocess",
@@ -248,11 +253,16 @@ def main(argv: Optional[list] = None) -> None:
         if results:
             print(f"Extraction complete. Success rate: {sum(results) / len(results):.2%}")
 
+        skips = document_hook.StageSkips(_logger)  # D13: a failed page fails the stage
+        failed_docs = set()
         for t, r in zip(tasks, results, strict=True):
             if r:
                 _logger.log_success("txt")
             else:
-                _logger.log_skip(t[2], "json extraction failed")
+                skips.skip(t[2], "json extraction failed")
+                failed_docs.add(str(t[0]))
+                # Nothing partial (D13): no text of this page from an earlier run, no record of its document.
+                Path(document_hook.page_text_file(OUTPUT_TEXT_DIR, t[0], t[1])).unlink(missing_ok=True)
         done = [t for t, r in zip(tasks, results, strict=True) if r]
         document_hook.name_files(
             _logger,
@@ -263,6 +273,8 @@ def main(argv: Optional[list] = None) -> None:
         # The engine is the producer's paradata (record schema 2.0 has no `pages[].ocr`, D9).
         _logger.set_parameter("ocr_engine", "json-keys")
         for doc_id, page_ids in document_hook.group_tasks_by_doc(tasks).items():
+            if doc_id in failed_docs:
+                continue
             pages, content = document_hook.pages_and_content_from_text(
                 OUTPUT_TEXT_DIR, doc_id, page_ids, force_single_page=force_single_page
             )
@@ -274,9 +286,11 @@ def main(argv: Optional[list] = None) -> None:
                 logger=_logger,
             )
         print("Done.")
+        status = skips.exit_status(_total_inputs)
     finally:
         _logger.finalize(input_total=_total_inputs)
+    return status
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

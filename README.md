@@ -39,8 +39,10 @@ What only one of them does, and why: [The command line and the service](docs/usa
 ## Quick start
 
 **What you need:** Python 3.11 and a checkout, or Docker. Network access to the Hugging Face Hub, once, for the
-models: the language-identification model (1.18 GB) and the perplexity model, Qwen2.5-0.5B (about 1 GB); the
-image already holds the first. No GPU: both run on a CPU. No other host is called.
+models: the language-identification model (1.18 GB), the perplexity model Qwen2.5-0.5B (about 1 GB) and, for the
+service and the reading order of ALTO lines, LayoutReader; the image already holds the first. No GPU: they run on
+a CPU. No other host is called. Without access, fill the model cache once on a machine that has it and run
+offline ([Models and caches](service/README.md#models-and-caches)).
 
 Build a record from the sample docproc in this repository, the ATR's reading of a three-page scan:
 
@@ -128,9 +130,9 @@ Open Marketplace record:
 - **The category rules are frozen for the AMČR pilot.** Their accuracy has been measured on a gold set of 2,067
   hand-labelled lines and on corpus diffs, not validated in full. The tests pin the rules, not their accuracy
   ([what was measured](docs/evaluation/categorization.md)).
-- **The research paths do not stop at a bad file.** Building a record fails as a whole: a step that cannot finish
-  fails the job and writes nothing. The batch pipeline and `/process` instead go on past what they cannot read,
-  so they are for research collections, not for writing to AMČR
+- **A bad file fails the run.** Building a record fails as a whole: a step that cannot finish fails the job and
+  writes nothing. A batch stage writes nothing for a file, page or CSV it cannot read whole, still processes the
+  others, then fails, so the pipeline stops at that stage; `/process` refuses such a file
   ([details](docs/usage.md#a-file-that-cannot-be-read)).
 - **The published images run on the CPU.** A GPU needs a CUDA build of torch: a checkout, or the batch image
   built locally with `docker-compose.gpu.yml`. The batch classification and the LayoutReader reading order are
@@ -145,7 +147,8 @@ Open Marketplace record:
 |                     | compare the command line with the service            | [docs/usage.md](docs/usage.md#the-command-line-and-the-service)                      |
 |                     | look up every output column                          | [docs/reference/outputs.md](docs/reference/outputs.md)                               |
 |                     | read every input format                              | [docs/text_inputs.md](docs/text_inputs.md)                                           |
-|                     | see the paradata, licences and the document record   | [docs/reference/paradata.md](docs/reference/paradata.md)                             |
+|                     | see the paradata and the document record             | [docs/reference/paradata.md](docs/reference/paradata.md)                             |
+|                     | see the components' licences                         | [docs/reference/licences.md](docs/reference/licences.md)                             |
 | running the service | run and operate it, read its errors and limits       | [service/README.md](service/README.md)                                               |
 |                     | see the API contract                                 | [service/openapi.json](service/openapi.json)                                         |
 |                     | set every option                                     | [docs/configuration.md](docs/configuration.md)                                       |
@@ -170,7 +173,8 @@ The code is MIT ([LICENSE](LICENSE)). Vendored code keeps its own licence: `alto
 [LayoutReader](https://huggingface.co/hantian/layoutreader) (CC BY-NC-SA 4.0) and
 [GLM-4v-9b](https://huggingface.co/THUDM/glm-4v-9b) (GLM-4 licence). Each run lists the components it used,
 each with its own licence or terms. No licence of an output is computed: the rights in an output follow the
-source document. The inventory is [setup/para_config.txt](setup/para_config.txt); what a run records is in
+source document. The inventory is [setup/para_config.txt](setup/para_config.txt), with the licences in
+[docs/reference/licences.md](docs/reference/licences.md); what a run records is in
 [docs/reference/paradata.md](docs/reference/paradata.md). Cite with [CITATION.cff](CITATION.cff).
 
 Developed by [ÚFAL](https://ufal.mff.cuni.cz/), Charles University. Funded by the European Union under

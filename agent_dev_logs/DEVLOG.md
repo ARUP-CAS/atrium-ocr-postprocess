@@ -2394,3 +2394,33 @@ Documentation only; no code, test or configuration change.
 * **Checks:** the suite (`-m "not slow" --cov`) 2420 passed, 14 skipped, 2 xfailed, coverage 78.70 % (floor 70);
   `check_version.py --tag v2.0.1-beta --require-tag` OK; the hub's `workflow_lint.py` OK.
 * **Not pushed.**
+
+## 2026-12-02 — v2.0.1-beta, round 5: the batch fails as the service does
+
+* **The 2.1.0 work folded into v2.0.1-beta** (decided 12-01): the D13 sweep's ocr-postprocess findings (2–6, 20–22,
+  30; 7 was fixed in A1) and the run-summary name. Implemented by a delegated agent, reviewed here.
+* **The batch path:** `document_hook.StageSkips` splits a resume (`skip(..., resume=True)`) from a failure; any other
+  skip makes the stage `fail()` before `finalize()` and exit 1. Page split, the three statistics builders, the four
+  extractors, classification and aggregation write nothing for a failed file, page or CSV, process the others, then
+  fail; `run_pipeline.py` merges the failed stage's paradata, so the run summary says `failed`. A listed page without
+  text raises; LayoutReader parses ALTO strictly; the batch perplexity refuses a line over the window or an unscorable
+  line (`ContentLimitError`); aggregate reads with `on_bad_lines="error"` and exits 1 with no input; classification
+  fails on any failed document. Strict reading is the only behaviour (`STRICT`, `--strict`, `--no-strict` gone).
+* **Reader notes:** `xml_recovered`, `lone_surrogates_dropped` and `csv_unbalanced_quote` join `CONTENT_LOSS_NOTES`
+  (fail, `/process` too; `decode_replacement` stays exempt); `NOT_READ_NOTES` (headers and footers, attachments,
+  ignored bundle members, skipped notes, duplicate bundle formats, non-HTML EPUB spine items) become `sampled`
+  `limits`, keyed by the note's name (no `/info` key exists for them).
+* **Run summaries:** `<run_id>-<8 hex>_ocr-postprocess_pipeline-run.json`; `score_record.py` fails before it finalises.
+* **Docs (here):** `docs/reference/licences.md` holds the component licences, moved from `paradata.md`; the README
+  names LayoutReader among the models and the offline route; it links the licences page.
+* **CI:** `max-skips: 9`; `security.yml` lost its duplicate `push: tags` and dead `release:` triggers.
+* **Open:** a stage crash still leaves paradata `completed` (try/finally); the parked `tools/decide_lines.py` has the
+  exit-1-with-completed pattern; "No pages to extract" exits 0; LayoutReader divides by zero on an empty CSV.
+* **Checks:** the suite 2460 passed, 14 skipped, 2 xfailed, coverage 80.77 % (floor 70); ruff clean.
+* **Not pushed.**
+
+* `date-released` is 2026-12-03, the planned tag day (was 2026-12-02).
+* **Galaxy (atrium-project#66):** `document_hook._baseline_is_invalid` checks a seed-shaped record that names
+  `source.origin` (the batch's first stage writes it before any block) against the full schema; as a seed it
+  failed, and every later stage downgraded its own output gate to a warning. Found replaying the line-quality
+  wrapper's test; `tests/test_document_hook.py` pins it. Suite 2461 passed, 14 skipped, 2 xfailed, 80.77 %.

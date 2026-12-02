@@ -57,6 +57,7 @@ from classify_TEXT import score_line  # noqa: E402
 from document_hook import (  # noqa: E402
     content_loss_message,
     content_loss_reasons,
+    not_read_limits,
     parse_origin_by_kind,
     resolve_input_origin,
 )
@@ -646,6 +647,9 @@ def _note_reader_limits(doc_notes, notes: Optional[LimitNotes]) -> None:
             continue
         spec, effect, detail = entry
         notes.note(spec, effect, int(count) if count.isdigit() else 1, detail)
+    # The parts the reader leaves out by design (headers and footers, attachments, ...), as the batch
+    # records them (text_split.py): `sampled` notes (document_hook.NOT_READ_NOTES).
+    notes.extend(not_read_limits(doc_notes))
 
 
 def _run_layout_reader(lines: List[str], norm_boxes: List[List[int]], layout_model, device, notes=None):

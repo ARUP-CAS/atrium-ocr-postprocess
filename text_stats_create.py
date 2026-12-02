@@ -16,12 +16,15 @@ so extract_TEXT_2_TXT.py, classify_TEXT.py and aggregate_STAT.py consume it unch
 Hyphen-safe ids: `file` is the parent directory's name whenever the file is named
 `<parent>-<digits>.txt` — the layout text_split writes — so a document called
 `my-doc.pdf` stays `my-doc` (the ALTO/JSON stats scripts split on every "-" and would
-report file `my`, page `doc`). Other names fall back to the LAST "-". A file with no
-numeric page suffix cannot be addressed by classify_TEXT and is skipped with a warning.
+report file `my`, page `doc`). Other names fall back to the LAST "-".
 Hand-written page text files work too (`--skip-split`), in any encoding: the extract
 stage decodes them (with [TEXT_INGEST].FALLBACK_ENCODINGS, as this stage counts them).
-A damaged pages_report.csv or an unreadable subdirectory costs its counts or its files
-(reported), never the stage.
+
+A page file that cannot be used — no numeric page suffix (classify_TEXT could not address
+it), unreadable, or in a folder that cannot be listed — fails the stage (D13): its document
+gets no rows at all, the other documents' rows are written, the paradata say `failed` and
+the exit status is 1. A damaged pages_report.csv costs only the illustration counts (0,
+with a warning).
 
 Usage:
     python text_stats_create.py <input_folder> [-o <output_csv>]
@@ -36,6 +39,7 @@ import os
 import sys
 from typing import Dict, List, Optional, Sequence, Tuple
 
+import document_hook
 from atrium_paradata import ParadataLogger
 from page_split import doc_page_from_path
 from text_formats import IngestError, ReaderOptions, decode_bytes, load_settings
@@ -120,6 +124,15 @@ def _page_files(input_folder: str) -> Tuple[List[str], List[Tuple[str, str]]]:
     return found, skipped
 
 
+def document_of(path: str, input_folder: str) -> str:
+    """The document a skipped path belongs to: a document folder below the root (text_split's
+    `<doc_id>/`) or a page file in one, else the id of a page file in the root."""
+    path = os.path.abspath(path)
+    if os.path.dirname(path) != os.path.abspath(input_folder):
+        return os.path.basename(os.path.dirname(path))
+    return os.path.basename(path) if os.path.isdir(path) else file_page_from_path(path)[0]
+
+
 def process_text_files(
     input_folder: str, fallbacks: Sequence[str] = ReaderOptions.fallback_encodings
 ) -> Tuple[List[Dict], List[Tuple[str, str]]]:
@@ -169,15 +182,21 @@ def main(argv=None) -> int:
     )
     rows: List[Dict] = []
     skipped: List[Tuple[str, str]] = []
+    total = 0
+    skips = document_hook.StageSkips(logger)  # D13: a page file that fails fails the stage
     try:
         try:
             rows, skipped = process_text_files(args.input_folder, options.fallback_encodings)
         except OSError as exc:
             print(f"Error: cannot list {args.input_folder}: {exc}", file=sys.stderr)
+            logger.fail(f"cannot list the input folder: {exc}")
             return 1
+        total = len(rows) + len(skipped)
+        failed_docs = {document_of(path, args.input_folder) for path, _reason in skipped}
+        rows = [row for row in rows if row["file"] not in failed_docs]  # nothing partial for a document
         for path, reason in skipped:
-            logger.log_skip(path, reason)
-            print(f"  skipped {path}: {reason}", file=sys.stderr)
+            skips.skip(path, reason)
+            print(f"  failed {path}: {reason}", file=sys.stderr)
         try:
             out_dir = os.path.dirname(os.path.abspath(args.output))
             os.makedirs(out_dir, exist_ok=True)
@@ -187,14 +206,16 @@ def main(argv=None) -> int:
                 writer.writerows(rows)
         except OSError as exc:
             print(f"Error: cannot write {args.output}: {exc}", file=sys.stderr)
+            logger.fail(f"cannot write the statistics CSV: {exc}")
             return 1
         logger.add_input_files(*(row["path"] for row in rows))
         logger.add_output_files(args.output)
         logger.log_success("csv", count=len(rows))
-        print(f"Wrote {len(rows)} page rows to {args.output} ({len(skipped)} file(s) skipped).")
+        print(f"Wrote {len(rows)} page rows to {args.output} ({len(skipped)} file(s) failed).")
+        status = skips.exit_status(total)
     finally:
-        logger.finalize(input_total=len(rows) + len(skipped), processed_total=len(rows))
-    return 0
+        logger.finalize(input_total=total, processed_total=len(rows))
+    return status
 
 
 if __name__ == "__main__":

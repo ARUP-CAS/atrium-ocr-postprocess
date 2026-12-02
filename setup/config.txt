@@ -544,15 +544,16 @@ GHOST_HITS_INVERTED_MIN     = 1
 
 [TEXT_INGEST]
 # (#31) Input reading for --method text-lines (text_split.py, text_stats_create.py,
-# extract_TEXT_2_TXT.py) and for /process uploads (read once at service start;
-# STRICT is batch-only). docs/text_inputs.md has the per-format
-# page/line rules and the reason codes these limits produce.
+# extract_TEXT_2_TXT.py) and for /process uploads (read once at service start).
+# docs/text_inputs.md has the per-format page/line rules and the reason codes these
+# limits produce. A file that is refused or fails fails the stage: the other files are
+# still read, and the stage exits 1.
 # (atrium-project#53) Every cap below can also be set as the environment variable
 # ATRIUM_TEXT_INGEST_<KEY> (e.g. ATRIUM_TEXT_INGEST_MAX_PAGES), which wins over this
 # file; tool_limits.py declares them and the service's GET /info reports them.
 #
 # Hard caps — a file over any of them is refused (reason `too_large` or
-# `zip_limits_exceeded`) and the run continues with the next file.
+# `zip_limits_exceeded`), which fails the stage.
 MAX_FILE_MB        = 256
 # ZIP containers (DOCX/XLSX/PPTX/ODF/EPUB, ZIP bundles of page files): declared sizes
 # are checked BEFORE reading anything, so a zip bomb costs nothing. RATIO applies to
@@ -567,7 +568,7 @@ MAX_PAGES          = 20000
 # extra pages (<label>+1, +2, …); a real page (PDF, ALTO, PAGE XML, hOCR, ABBYY,
 # DjVu, Tesseract TSV) longer than this is refused.
 MAX_LINES_PER_PAGE = 100000
-# PDFs are read in a child process; a hung or crashed PDF costs that file only.
+# PDFs are read in a child process; a hung or crashed PDF fails (the other files are still read).
 READER_TIMEOUT_S   = 300
 # Lines longer than this are wrapped at a word boundary before categorization (the
 # perplexity batch pads to its longest line). 0 = never wrap.
@@ -584,7 +585,7 @@ PAGE_BREAKS        = auto
 # (#31 Phase 4) DOCX/ODT footnotes and endnotes: page = a footnote's lines end the
 # page that references it, endnotes end the document; end = every note at the end;
 # skip = not read (counted in the ingest report's notes). Headers and footers are
-# never read (counted).
+# never read (counted). Both are recorded in the paradata `limits` (`sampled`).
 NOTES              = page
 # PDF per-page text-layer classes (pages_report.csv, text_layer): fewer than
 # MIN_TEXT_CHARS characters = no text layer; more than GARBLE_THRESHOLD of U+FFFD/
@@ -593,10 +594,6 @@ NOTES              = page
 PDF_MIN_TEXT_CHARS      = 3
 PDF_GARBLE_THRESHOLD    = 0.15
 PDF_OCR_LAYER_MIN_RATIO = 0.5
-# Exit status 1 from text_split.py when any file failed or was read partially
-# (status `partial`), and from extract_TEXT_2_TXT.py when a page or a document
-# record failed (CLI: --strict / --no-strict; run_pipeline passes either through).
-STRICT             = false
 
 [PIPELINE]
 METHOD        = layoutreader

@@ -27,6 +27,11 @@ diagnostic boolean columns after `caps_header` (six categoriser-rule flags + thr
 post-pass flags). This aggregation reads strictly by column name, safely ignoring
 the new fields — page stats are unchanged — but a future revision could emit
 per-page rule-frequency sums from them.
+
+(D13, atrium-project#84) A CSV that cannot be read whole — a malformed row included, which
+used to be dropped in silence (`on_bad_lines="skip"`) — or that holds no rows fails the
+stage, named: its document gets no page stats and no record, the others are aggregated,
+the paradata say `failed` and the exit status is 1. No CSV to aggregate exits 1 too.
 """
 
 import argparse
@@ -280,7 +285,8 @@ def process_csv_file(file_path, STANDARD_COLS):
             "rot_ratio": "float64",
         }
 
-        df = pd.read_csv(file_path, dtype=dtype_map, on_bad_lines="skip")
+        # A malformed row fails the file (D13): "skip" dropped it, and its line, in silence.
+        df = pd.read_csv(file_path, dtype=dtype_map, on_bad_lines="error")
 
         if df.empty:
             return None
@@ -299,10 +305,10 @@ def process_csv_file(file_path, STANDARD_COLS):
         return exc
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description="Aggregate post-classification line metrics into page stats.")
     parser.add_argument("--config", type=str, default=DEFAULT_CONFIG, help="Path to config file.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     config = load_config(args.config)
     input_dir = Path(config["input_dir"])
@@ -319,8 +325,9 @@ def main():
 
     csv_files = list(input_dir.glob("*.csv"))
     if not csv_files:
-        print("No CSV files found.")
-        sys.exit(0)
+        # Nothing to aggregate is not a result (D13): the pipeline stops here (it used to exit 0).
+        print(f"Error: no CSV files found in {input_dir}.")
+        sys.exit(1)
 
     # With this:
     from document_hook import PROGRAM_NAME
@@ -344,6 +351,7 @@ def main():
     all_page_stats = []
 
     max_cores = min(multiprocessing.cpu_count(), 12)
+    skips = document_hook.StageSkips(logger)  # D13: a CSV that fails fails the stage, named
 
     try:
         with ProcessPoolExecutor(max_workers=max_cores) as executor:
@@ -357,28 +365,29 @@ def main():
                     result = future.result()
                     if isinstance(result, Exception):
                         tqdm.write(f"Error processing file {original_file.name}: {result}")
-                        logger.log_skip(original_file.name, f"Processing Error: {result}")
+                        skips.skip(original_file.name, f"Processing Error: {result}")
                     elif result is not None and not result.empty:
-                        all_page_stats.append(result)
-                        doc_out = output_dir / f"stats_{original_file.stem}.csv"
-                        result.to_csv(doc_out, index=False, encoding="utf-8")
-                        logger.add_output_files(doc_out)
-                        logger.log_success("csv")
                         # (atrium-llm-enrich#13) pages[] is field-owned here: quality_score/
                         # quality_band only — page-classification's category/
                         # category_confidence and nlp-enrich's teitok_surface pass through
-                        # untouched via merge_block.
+                        # untouched via merge_block. The record first: a document whose record
+                        # fails gets no page stats either (D13).
                         document_hook.write_document_block(
                             document_json_dir,
                             original_file.stem,
                             merge_blocks={"pages": _page_records_from_stats(result)},
                             logger=logger,
                         )
+                        all_page_stats.append(result)
+                        doc_out = output_dir / f"stats_{original_file.stem}.csv"
+                        result.to_csv(doc_out, index=False, encoding="utf-8")
+                        logger.add_output_files(doc_out)
+                        logger.log_success("csv")
                     else:
-                        logger.log_skip(original_file.name, "Empty or invalid CSV structure")
+                        skips.skip(original_file.name, "Empty or invalid CSV structure")
                 except Exception as exc:
                     tqdm.write(f"Hard crash while processing {original_file.name}: {exc}")
-                    logger.log_skip(original_file.name, f"Hard Crash: {exc}")
+                    skips.skip(original_file.name, f"Hard Crash: {exc}")
 
         if all_page_stats:
             print("Consolidating final page stats ...")
@@ -391,10 +400,12 @@ def main():
             print(f"Done. Final stats saved to {output_stats_path}")
         else:
             print("No valid page stats could be aggregated.")
+        status = skips.exit_status(len(csv_files))
 
     finally:
         logger.finalize(input_total=len(csv_files))
+    return status
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

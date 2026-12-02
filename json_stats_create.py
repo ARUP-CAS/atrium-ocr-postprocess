@@ -24,6 +24,10 @@ illustrations, graphics, strings, path), so it's a drop-in input for the same
 downstream stages (extract_JSON_2_TXT.py, classify_TEXT.py, aggregate_STAT.py)
 without any changes to those scripts.
 
+A page file that cannot be parsed fails the stage (D13): its document gets no rows at
+all, the other documents' rows are written, the paradata say `failed` and the exit
+status is 1.
+
 Usage:
     python json_stats_create.py <input_folder> [-o <output_csv>]
 """
@@ -31,12 +35,14 @@ Usage:
 import argparse
 import json
 import os
+import sys
 
 import pandas as pd
 
+import document_hook
 from atrium_paradata import ParadataLogger
 from extract_JSON_2_TXT import page_text_lines
-from page_split import doc_page_from_path, page_sort_key
+from page_split import doc_page_from_path, page_sort_key, without_failed_documents
 
 
 def _process_single_json(json_path, fname):
@@ -137,15 +143,17 @@ def main(argv=None):
     )
     _total_inputs = 0
     _read: list = []
+    _skips = document_hook.StageSkips(_logger)  # D13: a page file that fails fails the stage
 
     try:
         for scan_dir in [*subdirs, args.input_folder]:
             stats, doc_inputs, doc_skips = process_json_files(scan_dir)
+            stats = without_failed_documents(stats, [sk_path for sk_path, _reason in doc_skips])
             _read.extend(rec["path"] for rec in stats)
             _total_inputs += doc_inputs
             _logger.log_success("csv", count=len(stats))
             for sk_path, reason in doc_skips:
-                _logger.log_skip(sk_path, reason)
+                _skips.skip(sk_path, reason)
 
             if stats:
                 df = pd.DataFrame(stats)
@@ -160,9 +168,11 @@ def main(argv=None):
         if os.path.exists(args.output):
             _logger.add_output_files(args.output)
         print("Done.")
+        status = _skips.exit_status(_total_inputs)
     finally:
         _logger.finalize(input_total=_total_inputs)
+    return status
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -191,6 +191,9 @@ def main(argv: Optional[List[str]] = None, classify: Optional[Classifier] = None
         print(f"{path}: {len(body['cleaned_lines'])} lines scored on {len(body['pages'])} pages")
     if model_used and ppl_component is not None:
         run.log_component(ppl_component())
+    if failed:
+        # Exit status 1 and `action_status: failed` (D13): the paradata said `completed` before.
+        run.fail(f"{failed} of {len(files)} record(s) could not be scored (skipped_files_detail)")
     run.finalize(input_total=len(files))
     return 1 if failed else 0
 

@@ -146,6 +146,80 @@ def test_the_service_reports_the_lines_that_failed_alone_not_the_batch():
     assert (info.value.limit, info.value.effect, info.value.count) == ("ppl_batch_lines", "skipped", 1)
 
 
+# ── the batch: classify_TEXT fails the document, as the service refuses the request (D13) ──────────
+#
+# Until 2026-12 the batch truncated a line over the model's window (`truncation=True`) and scored it on its
+# start, and categorised a line that scored 99999 as the worst quality; the `trimmed` / `skipped` notes
+# existed in the service only. A stand-in scorer and tokenizer replace the language model.
+
+
+class _FastText:
+    def predict(self, texts, k=1):
+        return [["__label__ces"] for _ in texts], [[0.95] for _ in texts]
+
+
+def _model(window):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(config=SimpleNamespace(max_position_embeddings=window))
+
+
+def _one_token_per_word(text):
+    return {"input_ids": text.split()}
+
+
+def test_the_gpu_worker_counts_the_scored_lines_over_the_window(monkeypatch):
+    import classify_TEXT as LC
+
+    monkeypatch.setattr(LC, "calculate_perplexity_batch", lambda texts, *a: [50.0, tu.PPL_FAILED, 60.0])
+    texts = ["krátký řádek", "a b c d e f g h i j k l", "m n o p q r s t u v w x"]
+    # The second line could not be scored at all (counted by the CPU worker); the third is over 8 tokens.
+    assert LC.batch_perplexity(texts, _model(8), _one_token_per_word, "cpu") == ([50.0, tu.PPL_FAILED, 60.0], 1)
+    assert tu.lines_over_window(texts, _one_token_per_word, 8) == 2
+    assert tu.lines_over_window(texts, None, 8) == 0  # a tokenizer that cannot say counts nothing, as the service
+
+
+@pytest.mark.parametrize(
+    "posted, limit, effect",
+    [(([50.0, tu.PPL_FAILED], 0), "ppl_batch_lines", "skipped"), (([50.0, 60.0], 1), "ppl_max_tokens", "trimmed")],
+)
+def test_a_batch_with_a_line_not_scored_whole_fails_before_a_row_is_written(
+    tmp_path, monkeypatch, posted, limit, effect
+):
+    import queue
+
+    import classify_TEXT as LC
+    from atrium_limits import ContentLimitError
+
+    monkeypatch.setitem(LC.worker_models, "ft", _FastText())
+    lines = ["první řádek textu", "druhý řádek textu"]
+    meta = [("doc1", "1", n, text, "", "", text) for n, text in enumerate(lines, 1)]
+    with pytest.raises(ContentLimitError) as info:
+        LC.process_and_write_batch_cpu("doc1_0", lines, meta, tmp_path, queue.Queue(), {"doc1_0": posted})
+    assert (info.value.limit, info.value.effect, info.value.count) == (limit, effect, 1)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_document_with_a_line_the_model_could_not_score_fails_and_leaves_nothing(tmp_path, monkeypatch):
+    import queue
+
+    import pandas as pd
+
+    import classify_TEXT as LC
+
+    monkeypatch.setitem(LC.worker_models, "ft", _FastText())
+    (tmp_path / "text" / "doc1").mkdir(parents=True)
+    (tmp_path / "text" / "doc1" / "doc1-1.txt").write_text("Zpráva o archeologickém výzkumu\n", encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    group = pd.DataFrame({"file": ["doc1"], "page": [1]})
+    posted = {"doc1_0": ([tu.PPL_FAILED], 0)}  # what the GPU worker posts for a line it could not score
+    task = ("doc1", group, str(tmp_path / "text"), str(out), 128, queue.Queue(), posted, ["ces"], [], None)
+    result = LC.process_document(task)
+    assert result["status"] == "error" and "ppl_batch_lines" in result["reason"]
+    assert list(out.iterdir()) == [], "no CSV and no part: nothing partial of the document"
+
+
 # ── needs torch: the model call itself ──────────────────────────────────────────────────────
 
 #: Run in a CLEAN interpreter: several test modules stub `torch` in `sys.modules` at import (the

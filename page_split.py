@@ -20,6 +20,10 @@ BOTH input formats it supports:
 A re-split replaces a document's page files: pages an earlier run wrote that the
 current input no longer yields are removed (``remove_stale_pages``).
 
+A document that fails or yields no pages (not a namespaced ALTO document, no <Page>)
+fails the stage (D13): it gets no page files and no record, the other documents are
+still split, the paradata say `failed` and the exit status is 1.
+
 Usage:
     python page_split.py <input_directory> <output_directory>
 """
@@ -154,6 +158,14 @@ def doc_page_from_path(path: str, numeric: bool = False) -> Tuple[str, str]:
     return base, ""
 
 
+def without_failed_documents(rows: List[dict], failed_paths: Iterable[str]) -> List[dict]:
+    """The stats rows (`file` = doc_id) of the documents none of whose page files failed: the stats
+    stages write no row for a document with a failed page, so no later stage reads it as complete
+    (D13). The failed page's doc_id is derived as its rows' would have been (`doc_page_from_path`)."""
+    failed = {doc_page_from_path(path)[0] for path in failed_paths}
+    return [row for row in rows if row["file"] not in failed]
+
+
 def page_sort_key(page) -> Tuple[int, int, str]:
     """Reading order of page labels: numeric labels by value (`2` before `10`), then any
     other label as text. (#31 Phase 5) The ALTO/JSON stats scripts sort their rows by it,
@@ -232,10 +244,11 @@ def split_alto_xml(input_file_path, output_dir):
     extractor already do; it used to be hard-coded to v3, so a v2/v4 file printed
     "No <Page> elements found" and got no pages. A root that is not a namespaced
     `<alto>` (PAGE XML, TEI, namespace-less ALTO, which the stats stage's alto_tools
-    rejects anyway) is skipped with its root named — the text-lines method reads those.
+    rejects anyway) gives no pages, with its root named — the text-lines method reads those.
 
     Returns:
-        int: The number of pages written (0 if no pages were found).
+        int: The number of pages written (0 if no pages were found, which fails the
+        document in main()).
     """
     # --- Parse the Input XML (DOCTYPE rejected up front, see #5) ---
     _assert_no_doctype(input_file_path)
@@ -245,8 +258,8 @@ def split_alto_xml(input_file_path, output_dir):
     ns_uri = _alto_namespace(root)
     if not ns_uri:
         print(
-            f"  -> Not a namespaced ALTO document (root <{_local_name(root.tag)}>) in {input_file_path}. "
-            f"Skipping; read it with --method text-lines."
+            f"  -> Not a namespaced ALTO document (root <{_local_name(root.tag)}>) in {input_file_path}: "
+            f"no pages; read it with --method text-lines."
         )
         return 0
     namespace = {"alto": ns_uri}
@@ -260,7 +273,7 @@ def split_alto_xml(input_file_path, output_dir):
     pages = root.findall(".//alto:Page", namespace)
 
     if not pages:
-        print(f"  -> No <Page> elements found in {input_file_path}. Skipping.")
+        print(f"  -> No <Page> elements found in {input_file_path}: no pages.")
         return 0
 
     # (#10 D3) Same derivation as the document record's key — literally the same
@@ -567,6 +580,8 @@ def main(argv=None):
     # inputs.
     _total_inputs = 0
     _docs_ok = 0
+    # D13: a document that fails or yields no pages fails the stage (it used to be a skip and exit 0).
+    _skips = document_hook.StageSkips(_logger)
 
     try:
         for filename in all_files:
@@ -587,6 +602,8 @@ def main(argv=None):
                 page_count = split_fn(input_file_path, args.output_dir)
                 _logger.log_success(fmt, count=page_count)  # pages produced
                 if page_count == 0:
+                    # Not a namespaced ALTO document, or no <Page>: the input gives nothing, so it fails.
+                    _skips.skip(filename, "no pages: not a namespaced ALTO document, or it has no <Page> element")
                     _drop_stale_pages(args.output_dir, filename, page_suffix)
                 if page_count > 0:
                     _docs_ok += 1
@@ -614,11 +631,13 @@ def main(argv=None):
                         logger=_logger,
                     )
             except Exception as e:
-                print(f"  -> Failed: {e}. Skipping.")
-                _logger.log_skip(str(filename), str(e))
+                print(f"  -> Failed: {e}.")
+                _skips.skip(str(filename), str(e))
                 _drop_stale_pages(args.output_dir, filename, page_suffix)
+        status = _skips.exit_status(_total_inputs)
     finally:
         _logger.finalize(input_total=_total_inputs, processed_total=_docs_ok)
+    return status
 
 
 def _page_files(output_dir: str, doc_id: str, suffix: str) -> List[str]:

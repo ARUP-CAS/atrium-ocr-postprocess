@@ -113,15 +113,49 @@ def test_main_ignores_non_xml_files(workdir, capsys):
     assert "notes.txt" not in out
 
 
-def test_main_survives_malformed_document(workdir, capsys):
-    """A broken file is logged as a skip; the run continues to the next doc."""
+def _paradata(workdir):
+    import json
+
+    (path,) = (workdir / "paradata").glob("*.json")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_main_survives_malformed_document_and_fails_the_stage(workdir, capsys):
+    """A broken file fails: the run continues to the next doc, then exits 1 with `action_status:
+    failed` (D13). It used to be a skip, and the stage exited 0."""
     (workdir / "in" / "aaa_broken.xml").write_text("<alto>", encoding="utf-8")
     (workdir / "in" / "bbb_good.alto.xml").write_text(_TWO_PAGE_DOC, encoding="utf-8")
 
-    main([str(workdir / "in"), str(workdir / "out")])
+    assert main([str(workdir / "in"), str(workdir / "out")]) == 1
 
     assert (workdir / "out" / "bbb_good").is_dir()  # later doc still processed
     assert not (workdir / "out" / "aaa_broken").exists()
+    paradata = _paradata(workdir)
+    assert paradata["action_status"] == "failed" and "aaa_broken.xml" in paradata["error"]
+    assert [s["file"] for s in paradata["skipped_files_detail"]] == ["aaa_broken.xml"]
+
+
+def test_main_fails_a_document_that_gives_no_pages(workdir, capsys):
+    """A PAGE XML (or namespace-less ALTO) in the ALTO input gives no pages: it used to be left out with a
+    line on stdout and no paradata entry at all, and the stage exited 0. Now it fails, named (D13)."""
+    (workdir / "in" / "page.xml").write_text(
+        '<PcGts xmlns="http://schema.primaresearch.org/PAGE/gts/pagecontent/2019-07-15"><Page/></PcGts>',
+        encoding="utf-8",
+    )
+    (workdir / "in" / "doc.alto.xml").write_text(_TWO_PAGE_DOC, encoding="utf-8")
+
+    assert main([str(workdir / "in"), str(workdir / "out")]) == 1
+    assert "--method text-lines" in capsys.readouterr().out
+    paradata = _paradata(workdir)
+    assert paradata["action_status"] == "failed"
+    assert [s["file"] for s in paradata["skipped_files_detail"]] == ["page.xml"]
+    assert paradata["statistics"]["successfully_processed"] == 1
+
+
+def test_main_exits_zero_when_every_document_is_split(workdir):
+    (workdir / "in" / "doc.alto.xml").write_text(_TWO_PAGE_DOC, encoding="utf-8")
+    assert main([str(workdir / "in"), str(workdir / "out")]) == 0
+    assert _paradata(workdir)["action_status"] == "completed"
 
 
 def test_main_writes_paradata_accounting(workdir):
@@ -505,16 +539,17 @@ def test_main_dispatches_json_files_to_split_json_document(workdir):
     assert produced == ["doc-1.json", "doc-2.json"]
 
 
-def test_main_survives_malformed_json_document(workdir):
-    """(#31) A broken JSON file is logged as a skip; the run continues to the
-    next document — mirrors test_main_survives_malformed_document for ALTO."""
+def test_main_survives_malformed_json_document_and_fails_the_stage(workdir):
+    """(#31) A broken JSON file fails; the run continues to the next document, then exits 1 (D13) —
+    mirrors test_main_survives_malformed_document_and_fails_the_stage for ALTO."""
     (workdir / "in" / "aaa_broken.json").write_text("{not valid json", encoding="utf-8")
     (workdir / "in" / "bbb_good.json").write_text(json.dumps({"text": "OK"}), encoding="utf-8")
 
-    main([str(workdir / "in"), str(workdir / "out")])
+    assert main([str(workdir / "in"), str(workdir / "out")]) == 1
 
     assert (workdir / "out" / "bbb_good").is_dir()  # later doc still processed
     assert not (workdir / "out" / "aaa_broken").exists()
+    assert _paradata(workdir)["action_status"] == "failed"
 
 
 # ── (atrium-project#10) the document-json path ──

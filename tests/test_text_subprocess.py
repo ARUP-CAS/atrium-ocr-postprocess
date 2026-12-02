@@ -79,11 +79,13 @@ def chain(tmp_path):
 
 
 def test_split_stats_extract_chain_over_mixed_inputs(chain):
+    """Two of the eight files cannot be read, which fails the split (D13: exit 1; the pipeline would stop
+    there). The six good documents are still written, and the next two stages run over them here."""
     tmp_path, config, stats = chain
     page_text = tmp_path / "PAGE_TEXT"
 
     split = _run("text_split.py", [str(tmp_path / "in"), str(page_text)], tmp_path, config)
-    assert split.returncode == 0, split.stderr
+    assert split.returncode == 1, split.stderr
     assert "6 document(s) split, 2 failed" in split.stdout
 
     with open(page_text / "ingest_report.csv", encoding="utf-8", newline="") as fh:
@@ -118,11 +120,14 @@ def test_split_stats_extract_chain_over_mixed_inputs(chain):
     assert not (tmp_path / "DOC_LINE_CATEG").exists()  # categorization was not run
 
 
-def test_strict_mode_fails_the_process(chain):
+def test_a_failed_file_fails_the_process(chain):
+    """Strict is the only behaviour (D13): no `--strict` needed, and the option is gone (exit 2)."""
     tmp_path, config, _stats = chain
-    result = _run("text_split.py", [str(tmp_path / "in"), str(tmp_path / "PT"), "--strict"], tmp_path, config)
+    result = _run("text_split.py", [str(tmp_path / "in"), str(tmp_path / "PT")], tmp_path, config)
     assert result.returncode == 1
     assert "corrupt" in result.stderr
+    gone = _run("text_split.py", [str(tmp_path / "in"), str(tmp_path / "PT"), "--strict"], tmp_path, config)
+    assert gone.returncode == 2
 
 
 def test_cli_misuse_exit_codes(chain):

@@ -16,6 +16,7 @@ from atrium_document import load_document
 from tests.text_format_fixtures import (
     compress_bytes,
     docx_bytes,
+    eml_bytes,
     make_zip,
     pdf_bytes,
     w_p,
@@ -33,13 +34,11 @@ def workdir(tmp_path, monkeypatch):
     return tmp_path
 
 
-def _config(tmp_path, monkeypatch, *, json_dir="", origin="", strict=None, extra="", by_kind=""):
+def _config(tmp_path, monkeypatch, *, json_dir="", origin="", extra="", by_kind=""):
     lines = ["[DOCUMENT]", f"JSON_DIR = {json_dir}", f"SOURCE_ORIGIN = {origin}"]
     if by_kind:
         lines.append(f"SOURCE_ORIGIN_BY_KIND = {by_kind}")
     lines += ["", "[TEXT_INGEST]"]
-    if strict is not None:
-        lines.append(f"STRICT = {'true' if strict else 'false'}")
     lines.append(extra)
     path = tmp_path / "config.txt"
     path.write_text("\n".join(lines), encoding="utf-8")
@@ -57,7 +56,14 @@ def _pages_report(out_dir):
         return list(csv.DictReader(fh))
 
 
+def _paradata(workdir):
+    (path,) = (workdir / "paradata").glob("*.json")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def test_mixed_inputs_one_report_row_each_and_failures_isolated(workdir, monkeypatch):
+    """Every file is read on its own: the failed ones get no pages, the others are written, and the
+    stage fails (D13: exit 1, `action_status: failed`). It used to exit 0 unless --strict."""
     _config(workdir, monkeypatch)
     inp, out = workdir / "in", workdir / "out"
     (inp / "a.txt").write_text("Jedna\nDva\fTři\n", encoding="utf-8")
@@ -66,7 +72,10 @@ def test_mixed_inputs_one_report_row_each_and_failures_isolated(workdir, monkeyp
     (inp / "d.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
     (inp / "e.txt").write_text("\n\n   \n", encoding="utf-8")
 
-    assert text_split.main([str(inp), str(out)]) == 0
+    assert text_split.main([str(inp), str(out)]) == 1
+    paradata = _paradata(workdir)
+    assert paradata["action_status"] == "failed" and "3 of 5 input(s) failed" in paradata["error"]
+    assert sorted(s["file"] for s in paradata["skipped_files_detail"]) == ["c.pdf", "d.png", "e.txt"]
 
     report = _report(out)
     assert {k: (v["status"], v["reason"]) for k, v in report.items()} == {
@@ -132,22 +141,27 @@ def test_doc_id_collisions_first_sorted_file_wins(workdir, monkeypatch):
     # KNOWN_PIPELINE_SUFFIXES lacked ".pdf" — atrium-alto-postprocess#31 Phase 5.)
     (inp / "report.pdf").write_bytes(b"%PDF-1.4")
 
-    assert text_split.main([str(inp), str(out)]) == 0
+    assert text_split.main([str(inp), str(out)]) == 1, "a file refused as a collision fails the stage (D13)"
     report = _report(out)
     assert report["Report.txt"]["status"] == "ok"
     assert report["report.md"]["reason"] == report["report.pdf"]["reason"] == "doc_id_collision"
     assert (out / "Report" / "Report-1.txt").read_text(encoding="utf-8") == "upper\n"
 
 
-def test_strict_exit_code_from_flag_and_config(workdir, monkeypatch):
+def test_a_failed_file_fails_the_stage_whatever_the_config_says(workdir, monkeypatch):
+    """Strict is the only behaviour (D13): a refused file exits 1 by default, the `[TEXT_INGEST].STRICT`
+    key of an older config is not read (whatever its value), and `--strict` / `--no-strict` are gone.
+    By default a refused file used to exit 0."""
     inp, out = workdir / "in", workdir / "out"
     (inp / "ok.txt").write_text("x\n", encoding="utf-8")
     (inp / "bad.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8)
-    _config(workdir, monkeypatch)
-    assert text_split.main([str(inp), str(out)]) == 0
-    assert text_split.main([str(inp), str(out), "--strict"]) == 1
-    _config(workdir, monkeypatch, strict=True)
-    assert text_split.main([str(inp), str(out)]) == 1
+    for old_key in ("", "STRICT = false"):
+        _config(workdir, monkeypatch, extra=old_key)
+        assert text_split.main([str(inp), str(out)]) == 1, old_key
+    assert _report(out)["ok.txt"]["status"] == "ok"
+    with pytest.raises(SystemExit) as info:
+        text_split.main([str(inp), str(out), "--strict"])
+    assert info.value.code == 2
 
 
 def test_rerun_replaces_a_document_by_renaming_it_aside(workdir, monkeypatch):
@@ -258,7 +272,7 @@ def test_a_directory_text_split_did_not_write_is_never_replaced(workdir, monkeyp
     (out / "setup").mkdir(parents=True)
     (out / "setup" / "config.txt").write_text("precious", encoding="utf-8")
     (inp / "setup.txt").write_text("text\n", encoding="utf-8")
-    assert text_split.main([str(inp), str(out)]) == 0
+    assert text_split.main([str(inp), str(out)]) == 1
     row = _report(out)["setup.txt"]
     assert (row["status"], row["reason"]) == ("error", "output_failed") and "did not write" in row["notes"]
     assert (out / "setup" / "config.txt").read_text(encoding="utf-8") == "precious"
@@ -301,47 +315,91 @@ def test_the_record_is_written_before_the_pages_are_swapped_in(workdir, monkeypa
         raise RuntimeError("record write failed")
 
     monkeypatch.setattr(text_split.document_hook, "write_document_block", boom)
-    assert text_split.main([str(inp), str(out)]) == 0
+    assert text_split.main([str(inp), str(out)]) == 1
     row = _report(out)["d.txt"]
     assert (row["status"], row["reason"]) == ("error", "output_failed")
     assert not (out / "d").exists() and not [n for n in os.listdir(out) if n.startswith((".tmp-", ".old-"))]
     assert _pages_report(out) == []
 
 
-def test_a_lossy_read_is_partial_and_counts_for_strict(workdir, monkeypatch):
-    """Text that may be altered (recovered XML) is `partial`: processed, and counted by --strict."""
+@pytest.mark.parametrize(
+    "name, data, note",
+    [
+        # libxml2's recovery mode reads what it can of broken XML: text may be missing.
+        ("r.xml", "<doc><p>dobrý den</p><p>unclosed</doc>", "xml_recovered"),
+        # an odd quote count: the CSV is re-read without its quoting, cells may be cut apart.
+        ("r.csv", 'page,text\n1,"neuzavřená uvozovka\n2,druhý řádek\n', "csv_unbalanced_quote"),
+        # a lone surrogate escape in JSON cannot be written as text: the character is dropped.
+        ("r.json", '{"text": "zbytek \\ud800 textu"}', "lone_surrogates_dropped"),
+    ],
+)
+def test_a_read_that_recovered_or_dropped_content_fails_the_document(workdir, monkeypatch, name, data, note):
+    """D13, as atrium-digital-convert's `_fail_on_loss` and the service's 422 `content_lost`: recovered
+    XML, a CSV re-read without its quoting and dropped characters are content the reading may have lost.
+    Each used to be `partial`: written, processed downstream, and exit 0 unless --strict."""
     _config(workdir, monkeypatch)
     inp, out = workdir / "in", workdir / "out"
-    (inp / "r.xml").write_text("<doc><p>dobrý den</p><p>unclosed</doc>", encoding="utf-8")
+    (inp / name).write_text(data, encoding="utf-8")
+    assert text_split.main([str(inp), str(out)]) == 1
+    row = _report(out)[name]
+    assert (row["status"], row["reason"]) == ("error", "content_lost") and note in row["notes"]
+    assert not (out / "r").exists()
+
+
+def test_replacement_characters_are_partial_and_do_not_fail_the_stage(workdir, monkeypatch):
+    """Undecodable bytes become U+FFFD (`decode_replacement`), which classification scores: the file is
+    `partial` (written, its reason listed) and does not fail the stage, as digital-convert keeps it."""
+    _config(workdir, monkeypatch, extra="FALLBACK_ENCODINGS = cp1250")
+    inp, out = workdir / "in", workdir / "out"
+    (inp / "r.txt").write_bytes(b"Zpr\x81va o v\xfdzkumu\n")  # 0x81 is no character in cp1250
     assert text_split.main([str(inp), str(out)]) == 0
-    row = _report(out)["r.xml"]
-    assert (row["status"], row["reason"]) == ("partial", "xml_recovered")
-    assert (out / "r" / "r-1.txt").exists()  # partial documents are processed downstream
-    assert text_split.main([str(inp), str(out), "--strict"]) == 1
+    row = _report(out)["r.txt"]
+    assert (row["status"], row["reason"]) == ("partial", "decode_replacement")
+    assert "�" in (out / "r" / "r-1.txt").read_text(encoding="utf-8")
+    assert _paradata(workdir)["action_status"] == "completed"
 
 
 def test_a_read_that_left_content_out_fails_the_document(workdir, monkeypatch):
     """D13 (atrium-project#84), as the service's 422 `content_lost`: a JSONL record that cannot be
-    read is content left out, so the document writes no record and no pages."""
+    read is content left out, so the document writes no record and no pages, and the stage fails."""
     _config(workdir, monkeypatch)
     inp, out = workdir / "in", workdir / "out"
     (inp / "r.jsonl").write_text('{"text": "dobrý"}\n{broken\n{"text": "den"}\n', encoding="utf-8")
-    assert text_split.main([str(inp), str(out)]) == 0
+    assert text_split.main([str(inp), str(out)]) == 1
     row = _report(out)["r.jsonl"]
     assert (row["status"], row["reason"]) == ("error", "content_lost")
     assert "jsonl_bad_records" in row["notes"]
     assert not (out / "r").exists()
-    assert text_split.main([str(inp), str(out), "--strict"]) == 1
+    assert _paradata(workdir)["action_status"] == "failed"
 
 
-def test_no_strict_overrides_the_config_and_strict_must_be_a_boolean(workdir, monkeypatch):
+def test_no_strict_is_gone_and_an_old_strict_key_is_not_read(workdir, monkeypatch):
+    """`--no-strict` used to override the config and `STRICT` had to be a boolean (exit 2). Now neither
+    exists: `--no-strict` is an unknown option, and an old `STRICT` key, whatever it holds, is not read."""
     inp, out = workdir / "in", workdir / "out"
-    (inp / "bad.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8)
-    _config(workdir, monkeypatch, strict=True)
-    assert text_split.main([str(inp), str(out)]) == 1
-    assert text_split.main([str(inp), str(out), "--no-strict"]) == 0
+    (inp / "ok.txt").write_text("x\n", encoding="utf-8")
     _config(workdir, monkeypatch, extra="STRICT = ture")
-    assert text_split.main([str(inp), str(out)]) == 2
+    assert text_split.main([str(inp), str(out)]) == 0
+    with pytest.raises(SystemExit) as info:
+        text_split.main([str(inp), str(out), "--no-strict"])
+    assert info.value.code == 2
+
+
+def test_the_parts_not_read_by_design_are_recorded_in_the_paradata_limits(workdir, monkeypatch):
+    """Page headers and footers and e-mail attachments are not read by design: no loss, but the run says
+    so in its paradata `limits` (`sampled`), as /process does. They used to be in the report's notes only."""
+    _config(workdir, monkeypatch)
+    inp, out = workdir / "in", workdir / "out"
+    (inp / "w.docx").write_bytes(docx_bytes(w_p(w_t("Tělo")), header="Záhlaví"))
+    (inp / "m.eml").write_bytes(eml_bytes("Předmět", plain="Dobrý den.", attachments=2))
+    assert text_split.main([str(inp), str(out)]) == 0
+    limits = {n["limit"]: n for n in _paradata(workdir)["limits"]}
+    assert set(limits) == {"headers_footers_not_read", "email_attachments_skipped"}
+    assert (limits["email_attachments_skipped"]["effect"], limits["email_attachments_skipped"]["count"]) == (
+        "sampled",
+        2,
+    )
+    assert limits["headers_footers_not_read"]["effect"] == "sampled"
 
 
 def test_source_origin_by_kind_and_its_precedence(workdir, monkeypatch):
