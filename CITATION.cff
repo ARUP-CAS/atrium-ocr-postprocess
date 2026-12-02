@@ -13,7 +13,7 @@ keywords:
   - "OCR quality estimation"
   - "language identification"
 version: "2.0.1-beta"
-date-released: "2026-12-03"
+date-released: "2026-12-02"
 authors:
   - family-names: "Lutsai"
     given-names: "Kateryna"
