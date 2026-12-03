@@ -63,9 +63,9 @@ KNOWN_BASES = frozenset({"ces", "deu", "eng", "fra", "pol", "ita", "slk"})
 # archaeological lines, and the short diacritic-free lines that rule_short_garbage
 # fires on.
 CASES = [
-    ("v klášteře Strahovském.", "ces_Latn", 1.0000, 119.50),
-    ("republiky československé", "ces_Latn", 0.9136, 15.88),
-    ("Opomenulé nebo opozděné ohlášení trestú se pokutou peněžitou", "ces_Latn", 1.0000, 153.00),
+    ("na okraji vesnice.", "ces_Latn", 1.0000, 119.50),
+    ("dějin středověkých", "ces_Latn", 0.9136, 15.88),
+    ("Neohlášené nebo pozdě ohlášené nálezy se trestají pokutou", "ces_Latn", 1.0000, 153.00),
     ("oueussd", "isl_Latn", 0.9163, 4820.00),
     ("noywqued noqnsoa es yasoq yuasvyo quqpzodo oqou onuauodo", "ces_Latn", 0.7500, 856.00),
     ("malakofauna", "isl_Latn", 0.9163, 1210.00),
@@ -75,7 +75,7 @@ CASES = [
     ("Maxilla+dentes", "deu_Latn", 0.5400, 1450.00),
     ("rozm. 12 x 4 cm", "ces_Latn", 0.8100, 410.00),
     ("Alyrý cvod nede % Agrgr oAOrt", "slk_Latn", 0.6658, 15168.00),
-    ("2742/2%", "ces_Latn", 0.3000, 2100.00),
+    ("3816/4%", "ces_Latn", 0.3000, 2100.00),
     ("Ji r", "vie_Latn", 0.4100, 3300.00),
     ("' ' \" k4že /olonbka,\"3 Ege 94%", "ces_Latn", 0.2013, 1648.00),
 ]
@@ -184,8 +184,8 @@ def test_trust_tier_is_applied_not_the_remap_cap():
 
     # An expected-language line keeps its raw score in both.
     czech = LC.score_line(
-        text_content="republiky československé",
-        original_text="republiky československé",
+        text_content="dějin středověkých",
+        original_text="dějin středověkých",
         original_lang="ces_Latn",
         original_lang_score=0.9136,
         perplexity=15.88,

@@ -176,7 +176,7 @@ def main(argv=None) -> int:
         program="ocr-postprocess",
         # Settings only (atrium-project#84 decision 1): the pages read and the CSV written are entries.
         config={"script": "text_stats_create"},
-        paradata_dir="paradata",
+        paradata_dir=document_hook.stage_paradata_dir(),
         output_types=["csv"],
         config_dir=os.path.join(os.path.dirname(os.path.abspath(__file__)), "setup"),
     )
@@ -213,6 +213,9 @@ def main(argv=None) -> int:
         logger.log_success("csv", count=len(rows))
         print(f"Wrote {len(rows)} page rows to {args.output} ({len(skipped)} file(s) failed).")
         status = skips.exit_status(total)
+    except BaseException as exc:  # a crash fails the stage's paradata too (D13)
+        document_hook.stage_crashed(logger, exc)
+        raise
     finally:
         logger.finalize(input_total=total, processed_total=len(rows))
     return status

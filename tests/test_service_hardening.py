@@ -8,7 +8,7 @@ Four defects, found reading the production path for the 2026-10-16 release:
 
 * **No pre-filter.** `/process` and `/score_record` called the shared scorer on every line, skipping the
   CPU pre-filter the batch pipeline runs first (classify_TEXT.process_document). `1998` came back `Trash`
-  (batch: `Non-text`), `XIV.` and `A1739` came back `Clear` (batch: `Non-text`), `poh1ed` was not repaired
+  (batch: `Non-text`), `XIV.` and `A1234` came back `Clear` (batch: `Non-text`), `poh1ed` was not repaired
   to `pohled`. A born-digital page's Trash share -- what atrium-digital-convert routes on -- moved with it.
 * **No limit on concurrent GPU work.** Every request runs in its own thread; the GPU memory a perplexity
   batch or a LayoutReader window needs is sized for one of them (9.5 GB at 32 lines, on a card shared with
@@ -69,7 +69,7 @@ def lm(monkeypatch):
 
 @pytest.mark.parametrize(
     "line, category",
-    [("1998", "Non-text"), ("XIV.", "Non-text"), ("A1739", "Non-text"), ("- 14 -", "Non-text"), ("   ", "Empty")],
+    [("1998", "Non-text"), ("XIV.", "Non-text"), ("A1234", "Non-text"), ("- 14 -", "Non-text"), ("   ", "Empty")],
 )
 def test_a_line_the_prefilter_settles_costs_no_model_call(line, category, lm):
     m = _manager()
@@ -87,7 +87,7 @@ def test_these_were_the_answers_before(lm):
     """What the unfiltered service said, for the record: the shared scorer alone, on the same lines."""
     KB = frozenset({"ces", "deu", "eng", "fra", "pol", "ita", "slk"})
     before = {}
-    for line in ("1998", "XIV.", "A1739"):
+    for line in ("1998", "XIV.", "A1234"):
         sig = LC.score_line(
             text_content=line,
             original_text=line,
@@ -98,9 +98,9 @@ def test_these_were_the_answers_before(lm):
             expected_langs=["ces", "deu", "eng"],
         )
         before[line] = sig["categ"]
-    assert before == {"1998": "Trash", "XIV.": "Clear", "A1739": "Clear"}
+    assert before == {"1998": "Trash", "XIV.": "Clear", "A1234": "Clear"}
     after = {e["text"]: e["category"] for e in _manager()._classify_lines(list(before))}
-    assert after == {"1998": "Non-text", "XIV.": "Non-text", "A1739": "Non-text"}
+    assert after == {"1998": "Non-text", "XIV.": "Non-text", "A1234": "Non-text"}
 
 
 def test_a_mixed_batch_keeps_its_order_and_numbers_every_line(lm):
@@ -133,7 +133,7 @@ def test_the_ocr_repair_changes_the_text_but_not_what_the_noise_measures_are_rea
 @pytest.mark.parametrize(
     "line, lang, score, ppl",
     [
-        ("Opomenulé nebo opozděné ohlášení trestů se pokutou peněžitou", "ces_Latn", 1.0, 153.0),
+        ("Neohlášené nebo pozdě ohlášené nálezy se trestají pokutou", "ces_Latn", 1.0, 153.0),
         ("Die Ausgrabung wurde von dem Museum durchgeführt.", "deu_Latn", 0.98, 60.0),
         ("oueussd", "isl_Latn", 0.9163, 4820.0),
         ("ClAŕ,", "ces_Latn", 0.40, 850.0),

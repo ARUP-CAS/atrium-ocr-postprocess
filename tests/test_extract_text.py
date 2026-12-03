@@ -177,6 +177,42 @@ def test_an_unreadable_stats_csv_stops_the_stage_with_a_message(workdir, monkeyp
     assert "cannot read" in capsys.readouterr().err
 
 
+def test_a_page_list_without_a_page_fails_the_stage(workdir, monkeypatch, capsys):
+    """D13: it printed "No pages to extract." and exited 0 without paradata."""
+    _setup(workdir, monkeypatch, {})
+    assert ext.main([]) == 1
+    assert "stats.csv lists no page to extract" in capsys.readouterr().err
+    paradata = _paradata(workdir)
+    assert paradata["action_status"] == "failed" and paradata["error"] == "stats.csv lists no page to extract"
+
+
+def test_a_row_without_its_path_fails_the_stage(workdir, monkeypatch):
+    """D13: a row without its file, page or path was dropped without a word, and its page with it."""
+    out, lines_dir = _setup(workdir, monkeypatch, {("a", 1): b"jedna\n", ("b", 1): b"dva\n"})
+    stats = workdir / "stats.csv"
+    stats.write_text(stats.read_text(encoding="utf-8") + "b,2,0,0,0,0,\n", encoding="utf-8")
+    assert ext.main([]) == 1
+    assert (lines_dir / "a.csv").exists() and not (lines_dir / "b.csv").exists()
+    paradata = _paradata(workdir)
+    assert paradata["action_status"] == "failed"
+    ((skipped),) = paradata["skipped_files_detail"]
+    assert skipped["file"] == "stats.csv line 4" and "no path in the row" in skipped["reason"]
+
+
+def test_a_crash_while_reading_a_page_says_failed(workdir, monkeypatch):
+    """An exception the stage does not catch per page: its paradata said `completed` (the `finally`)."""
+    _setup(workdir, monkeypatch, {("a", 1): b"jedna\n"})
+
+    def reader_gone(*_a):
+        raise RuntimeError("decoder crashed")
+
+    monkeypatch.setattr(ext, "read_page_lines", reader_gone)
+    with pytest.raises(RuntimeError, match="decoder crashed"):
+        ext.main([])
+    paradata = _paradata(workdir)
+    assert paradata["action_status"] == "failed" and paradata["error"] == "RuntimeError: decoder crashed"
+
+
 def test_page_labels_are_looked_up_next_to_each_documents_folder(workdir, monkeypatch):
     out, lines_dir = _setup(workdir, monkeypatch, {("a", 1): b"x\n"})
     other = workdir / "OTHER" / "b"

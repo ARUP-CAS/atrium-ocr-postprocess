@@ -1365,31 +1365,8 @@ def main(argv=None):
     TRUSTED_FOREIGN_LANG_BASES = config.get("CLASSIFY", "TRUSTED_FOREIGN_LANGS", fallback=DEFAULT_TRUSTED_FOREIGN_LANGS)
     _TRUSTED_FOREIGN_LANG_BASES = [lang.strip() for lang in TRUSTED_FOREIGN_LANG_BASES.split(",") if lang.strip()]
 
-    out_dir = Path(OUTPUT_DIR)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    print(f"[Main] Classifying text from: {TEXT_DIR}")
-
-    df = load_page_index(INPUT_CSV)
-    sort_cols = ["file", "page", "line_order"] if "line_order" in df.columns else ["file", "page"]
-    df = df.sort_values(by=sort_cols)
-
-    manager = mp.Manager()
-    task_queue = manager.Queue()
-    result_dict = manager.dict()
-    gpu_dead = manager.Event()  # (#6) shared liveness signal for the GPU worker
-
-    from transformers import AutoModelForCausalLM, AutoTokenizer  # noqa: E402
-
-    print(f"[Main] Ensuring {MODEL_NAME} is cached...")
-    AutoTokenizer.from_pretrained(MODEL_NAME)
-    AutoModelForCausalLM.from_pretrained(MODEL_NAME, dtype="auto")
-    print("[Main] Cache OK.")
-
-    gpu_process = mp.Process(target=gpu_inference_worker, args=(task_queue, result_dict, MODEL_NAME, gpu_dead))
-    gpu_process.start()
-
-    # With this:
+    # The logger before the model is downloaded and the GPU worker started: a crash in either fails
+    # the stage's paradata too (D13).
     from document_hook import PROGRAM_NAME
 
     logger = ParadataLogger(
@@ -1399,7 +1376,7 @@ def main(argv=None):
             "max_workers": WORKERS_MAX,
             "model_name": name_only(MODEL_NAME, local_only=True),
         },
-        paradata_dir="paradata",
+        paradata_dir=document_hook.stage_paradata_dir(),
         output_types=["csv"],
         config_dir=str(Path(__file__).resolve().parent / "setup"),
     )
@@ -1418,52 +1395,79 @@ def main(argv=None):
     _doc_cfg.read(config_path, encoding="utf-8")
     _document_json_dir = document_hook.resolve_document_json_dir(_doc_cfg.get("DOCUMENT", "JSON_DIR", fallback=""))
 
-    grouped_tasks = []
-    for file_id, group in df.groupby("file"):
-        grouped_tasks.append(
-            (
-                str(file_id),
-                group,
-                TEXT_DIR,
-                OUTPUT_DIR,
-                BATCH_SIZE,
-                task_queue,
-                result_dict,
-                EXPECTED_LANGS,
-                _TRUSTED_FOREIGN_LANG_BASES,
-                gpu_dead,
-                GPU_WAIT_TIMEOUT,
-                _document_json_dir,
-            )
-        )
-
-    _foreign = outputs_outside_the_index(OUTPUT_DIR, (t[0] for t in grouped_tasks))
-    if _foreign:
-        print(
-            f"[Main] WARNING: {len(_foreign)} categorized CSV(s) in {OUTPUT_DIR} belong to documents not in "
-            f"{INPUT_CSV} (e.g. {', '.join(_foreign[:5])}). aggregate_STAT aggregates every CSV there: "
-            f"remove those whose inputs were deleted."
-        )
-
-    # Size the pool from the CPUs actually allocated to this process (SLURM cgroup /
-    # --cpus-per-task) rather than the node's total core count, and reserve one core for
-    # the GPU worker + manager so the GPU engine isn't starved while it initialises CUDA.
-    # Oversubscribing (e.g. 32 busy-polling workers on 16 allocated cores) can stall GPU
-    # startup for minutes and is a prime suspect for the perplexity worker never going
-    # "ready".
-    try:
-        available_cores = len(os.sched_getaffinity(0))
-    except AttributeError:  # sched_getaffinity is Linux-only
-        available_cores = mp.cpu_count()
-    max_cores = max(1, min(available_cores - 1, WORKERS_MAX))
-    print(f"Starting {max_cores} CPU Document Processors...")
-
     total_processed = 0
-    total_tasks = len(grouped_tasks)
+    total_tasks = 0
     # A resume (the output is current) is not a failure; a failed document fails the stage (D13).
     skips = document_hook.StageSkips(logger)
+    task_queue = gpu_dead = gpu_process = None
 
     try:
+        out_dir = Path(OUTPUT_DIR)
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        print(f"[Main] Classifying text from: {TEXT_DIR}")
+
+        df = load_page_index(INPUT_CSV)
+        sort_cols = ["file", "page", "line_order"] if "line_order" in df.columns else ["file", "page"]
+        df = df.sort_values(by=sort_cols)
+
+        manager = mp.Manager()
+        task_queue = manager.Queue()
+        result_dict = manager.dict()
+        gpu_dead = manager.Event()  # (#6) shared liveness signal for the GPU worker
+
+        from transformers import AutoModelForCausalLM, AutoTokenizer  # noqa: E402
+
+        print(f"[Main] Ensuring {MODEL_NAME} is cached...")
+        AutoTokenizer.from_pretrained(MODEL_NAME)
+        AutoModelForCausalLM.from_pretrained(MODEL_NAME, dtype="auto")
+        print("[Main] Cache OK.")
+
+        gpu_process = mp.Process(target=gpu_inference_worker, args=(task_queue, result_dict, MODEL_NAME, gpu_dead))
+        gpu_process.start()
+
+        grouped_tasks = []
+        for file_id, group in df.groupby("file"):
+            grouped_tasks.append(
+                (
+                    str(file_id),
+                    group,
+                    TEXT_DIR,
+                    OUTPUT_DIR,
+                    BATCH_SIZE,
+                    task_queue,
+                    result_dict,
+                    EXPECTED_LANGS,
+                    _TRUSTED_FOREIGN_LANG_BASES,
+                    gpu_dead,
+                    GPU_WAIT_TIMEOUT,
+                    _document_json_dir,
+                )
+            )
+
+        total_tasks = len(grouped_tasks)
+
+        _foreign = outputs_outside_the_index(OUTPUT_DIR, (t[0] for t in grouped_tasks))
+        if _foreign:
+            print(
+                f"[Main] WARNING: {len(_foreign)} categorized CSV(s) in {OUTPUT_DIR} belong to documents not in "
+                f"{INPUT_CSV} (e.g. {', '.join(_foreign[:5])}). aggregate_STAT aggregates every CSV there: "
+                f"remove those whose inputs were deleted."
+            )
+
+        # Size the pool from the CPUs actually allocated to this process (SLURM cgroup /
+        # --cpus-per-task) rather than the node's total core count, and reserve one core for
+        # the GPU worker + manager so the GPU engine isn't starved while it initialises CUDA.
+        # Oversubscribing (e.g. 32 busy-polling workers on 16 allocated cores) can stall GPU
+        # startup for minutes and is a prime suspect for the perplexity worker never going
+        # "ready".
+        try:
+            available_cores = len(os.sched_getaffinity(0))
+        except AttributeError:  # sched_getaffinity is Linux-only
+            available_cores = mp.cpu_count()
+        max_cores = max(1, min(available_cores - 1, WORKERS_MAX))
+        print(f"Starting {max_cores} CPU Document Processors...")
+
         with ProcessPoolExecutor(max_workers=max_cores, initializer=init_cpu_worker) as executor:
             futures = {executor.submit(process_document, task): task[0] for task in grouped_tasks}
 
@@ -1506,16 +1510,21 @@ def main(argv=None):
                     skips.skip(file_id, f"Worker crashed unexpectedly: {e}")
                     tqdm.write(f"Error processing {file_id}: {e}")
 
+    except BaseException as exc:  # a crash fails the stage's paradata too (D13)
+        document_hook.stage_crashed(logger, exc)
+        raise
     finally:
-        gpu_was_lost = gpu_dead.is_set()
-        task_queue.put("STOP")
-        gpu_process.join(timeout=30)
-        if gpu_process.is_alive():
-            gpu_process.terminate()
+        gpu_was_lost = gpu_dead is not None and gpu_dead.is_set()
+        if gpu_process is not None:
+            task_queue.put("STOP")
+            gpu_process.join(timeout=30)
+            if gpu_process.is_alive():
+                gpu_process.terminate()
 
-        # Before finalize(), so the paradata of a stage that did not complete say `failed` (D13).
+        # Before finalize(), so the paradata of a stage that did not complete say `failed` (D13). A
+        # crash has already said so, naming its exception.
         _incomplete = incomplete_reason(total_tasks, len(skips.failed), gpu_was_lost)
-        if _incomplete:
+        if _incomplete and logger.action_status != "failed":
             logger.fail(_incomplete)
         logger.finalize(input_total=total_tasks)
 

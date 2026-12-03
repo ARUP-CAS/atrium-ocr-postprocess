@@ -599,6 +599,35 @@ def name_files(logger: Any, inputs: Iterable[Any] = (), outputs: Iterable[Any] =
     logger.add_output_files(*[p for p in outputs if p and os.path.isfile(str(p))])
 
 
+def stage_paradata_dir() -> str:
+    """Where a batch stage writes its paradata: ``PARADATA_DIR``, which ``run_pipeline.py`` sets for the
+    stages it starts from its ``--paradata-dir`` / ``[PIPELINE].PARADATA_DIR``, else ``paradata`` in the
+    working directory. Until 2026-12 the stages wrote to ``paradata`` whatever the pipeline was told, so
+    a run with another folder found no stage paradata to merge."""
+    return os.environ.get("PARADATA_DIR", "").strip() or "paradata"
+
+
+def stage_crashed(logger: Any, exc: BaseException) -> None:
+    """A batch stage stopped by an exception fails (D13, atrium-project#84): its paradata say ``failed``
+    and name the exception. Call it from an ``except BaseException`` that re-raises, before the
+    ``finally`` that finalizes the paradata, which recorded ``completed`` until 2026-12. An exit with
+    status 0 is not a crash."""
+    if isinstance(exc, SystemExit) and exc.code in (None, 0):
+        return
+    logger.fail(f"{type(exc).__name__}: {exc}")
+
+
+def no_pages_to_extract(logger: Any, input_csv: Any) -> int:
+    """An extractor given a page list without a page fails (D13): its paradata say ``failed`` and name
+    the CSV read, and it returns 1. It printed "No pages to extract." and exited 0 without paradata, so
+    the pipeline went on to classify whatever text an earlier run had left."""
+    message = f"{os.path.basename(str(input_csv))} lists no page to extract"
+    name_files(logger, [input_csv])
+    logger.fail(message)
+    print(f"FAILED: {message}", file=sys.stderr)
+    return 1
+
+
 class StageSkips:
     """The inputs a batch stage did not process, and whether that fails it (D13, atrium-project#84).
 

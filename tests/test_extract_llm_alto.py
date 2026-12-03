@@ -254,3 +254,42 @@ def test_a_failed_glm_page_fails_the_stage_and_writes_no_record_for_its_document
     record = json.loads(paradata.read_text(encoding="utf-8"))
     assert record["action_status"] == "failed"
     assert sorted(s["file"] for s in record["skipped_files_detail"]) == ["bad-2.png", "bad-3.png"]
+
+
+def test_a_page_list_without_a_page_fails_the_glm_stage_before_the_model_loads(glm, tmp_path, monkeypatch):
+    """D13: a header-only CSV loaded GLM, extracted nothing and exited 0."""
+    import json
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PARADATA_DIR", raising=False)
+    csv_path = tmp_path / "stats.csv"
+    csv_path.write_text("file,page,path,image_path\n", encoding="utf-8")
+
+    def no_model():
+        raise AssertionError("the model was loaded for an empty page list")
+
+    monkeypatch.setattr(glm, "load_model", no_model)
+    assert glm.main(["--input-csv", str(csv_path)]) == 1
+    (paradata,) = (tmp_path / "paradata").glob("*.json")
+    record = json.loads(paradata.read_text(encoding="utf-8"))
+    assert record["action_status"] == "failed" and record["error"] == "stats.csv lists no page to extract"
+
+
+def test_a_model_that_does_not_load_fails_the_glm_stage(glm, tmp_path, monkeypatch):
+    """The model was loaded before the paradata's `try`: the stage crashed without paradata."""
+    import json
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PARADATA_DIR", raising=False)
+    csv_path = tmp_path / "stats.csv"
+    csv_path.write_text(f"file,page,path,image_path\ndoc,1,{tmp_path / 'x.alto.xml'},{tmp_path / 'x.png'}\n")
+
+    def no_checkpoint():
+        raise OSError("no GLM checkpoint")
+
+    monkeypatch.setattr(glm, "load_model", no_checkpoint)
+    with pytest.raises(OSError, match="no GLM checkpoint"):
+        glm.main(["--input-csv", str(csv_path)])
+    (paradata,) = (tmp_path / "paradata").glob("*.json")
+    record = json.loads(paradata.read_text(encoding="utf-8"))
+    assert record["action_status"] == "failed" and record["error"] == "OSError: no GLM checkpoint"

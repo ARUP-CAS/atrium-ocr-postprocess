@@ -195,7 +195,7 @@ class TestRotationArm:
                 "8",
                 7,
                 "Clear",
-                "eni - trestá so pokutou penéžitou",
+                "ení - hlásí so úřadu písemné",
                 lang_score=0.6824,
                 rot=0.60,
                 ppl=250.0,

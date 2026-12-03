@@ -201,17 +201,9 @@ def _parse_args(argv=None) -> argparse.Namespace:
 def main(argv=None):
     # (#31 Phase 5) --input-csv: run_pipeline passes its --input-csv here too.
     input_csv = _parse_args(argv).input_csv or INPUT_CSV
-    if not os.path.exists(input_csv):
-        # Non-zero, as the other extractors: the pipeline stops here (it used to exit 0).
-        print(f"Error: {input_csv} not found.")
-        return 1
 
-    df = document_hook.read_page_index(input_csv)  # (#31 Phase 5) `0001` stays `0001`
-    has_image_col = "image_path" in df.columns
-
-    # Logger is initialised here, after df is loaded, so that page_alto_dir
-    # and len(df) are defined.  MAX_WORKERS is a module-level constant so it
-    # is always available regardless of initialisation order.
+    # The logger first: a page list that is missing or empty, or a model that does not load, fails
+    # the stage's paradata too (D13). MAX_WORKERS is a module-level constant.
     _logger = ParadataLogger(
         program="ocr-postprocess",
         config={
@@ -220,29 +212,42 @@ def main(argv=None):
             "llm_model": name_only(str(MODEL_PATH), local_only=True),
             "n_workers": MAX_WORKERS,
         },
-        paradata_dir="paradata",
+        paradata_dir=document_hook.stage_paradata_dir(),
         output_types=["txt"],
         config_dir=str(Path(__file__).resolve().parent / "setup"),
     )
     _logger.log_component("glm4v_9b")  # glm-4 (non-commercial) attaches to GLM outputs
     # _total_inputs is the total number of pages in the CSV; a page already on disk is a resume
     # (named among the files, neither a success nor a failure), a page that fails is a failure.
-    _total_inputs = len(df)
+    _total_inputs = 0
     skips = document_hook.StageSkips(_logger)  # D13: a failed page fails the stage
     failed_docs = set()
-
-    tokenizer, model = load_model()
-
-    Path(OUTPUT_TEXT_DIR).mkdir(parents=True, exist_ok=True)
-    print(f"Starting extraction for {len(df)} pages on {DEVICE}...")
-
-    _doc_cfg = configparser.ConfigParser()
-    _doc_cfg.read(CONFIG_PATH, encoding="utf-8")
-    _document_json_dir = document_hook.resolve_document_json_dir(_doc_cfg.get("DOCUMENT", "JSON_DIR", fallback=""))
 
     read: list = [input_csv]
     written: list = []
     try:
+        if not os.path.exists(input_csv):
+            # Non-zero, as the other extractors: the pipeline stops here (it used to exit 0).
+            print(f"Error: {input_csv} not found.")
+            _logger.fail(f"the page statistics CSV {os.path.basename(input_csv)} was not found")
+            return 1
+
+        df = document_hook.read_page_index(input_csv)  # (#31 Phase 5) `0001` stays `0001`
+        if df.empty:
+            # Before GLM is loaded: an empty page list costs no model download.
+            return document_hook.no_pages_to_extract(_logger, input_csv)
+        has_image_col = "image_path" in df.columns
+        _total_inputs = len(df)
+
+        tokenizer, model = load_model()
+
+        Path(OUTPUT_TEXT_DIR).mkdir(parents=True, exist_ok=True)
+        print(f"Starting extraction for {len(df)} pages on {DEVICE}...")
+
+        _doc_cfg = configparser.ConfigParser()
+        _doc_cfg.read(CONFIG_PATH, encoding="utf-8")
+        _document_json_dir = document_hook.resolve_document_json_dir(_doc_cfg.get("DOCUMENT", "JSON_DIR", fallback=""))
+
         for _, row in tqdm(df.iterrows(), total=len(df)):
             file_id = row["file"]
             page_id = row["page"]
@@ -311,6 +316,9 @@ def main(argv=None):
 
         print("Done.")
         status = skips.exit_status(_total_inputs)
+    except BaseException as exc:  # a crash fails the stage's paradata too (D13)
+        document_hook.stage_crashed(_logger, exc)
+        raise
     finally:
         _logger.finalize(_total_inputs)
     return status

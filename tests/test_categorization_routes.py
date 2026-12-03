@@ -188,7 +188,7 @@ class TestLmConfidentCzechBypass:
     def test_upright_czech_low_ppl_bypasses_valid_cap(self):
         cat, _, reason = categorize_line(
             0.88,
-            "í nezpůsobilost ke službě nebyla",
+            "í způsobilost k hlášení nebyla",
             5,
             0.43,
             80.0,

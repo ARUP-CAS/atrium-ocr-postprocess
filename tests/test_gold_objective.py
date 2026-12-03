@@ -426,10 +426,10 @@ def test_a_malformed_gold_weight_raises_rather_than_being_dropped():
 @pytest.mark.parametrize(
     "file_id, expected",
     [
-        ("CTX192400709", "1920s"),
-        ("MTX194500261", "1940s"),
-        ("CTX201600123", "2010s"),
-        ("MtX202100614", "2020s"),
+        ("CTX192400001", "1920s"),
+        ("MTX194500001", "1940s"),
+        ("CTX201600001", "2010s"),
+        ("MtX202100001", "2020s"),
         ("P009_00014", "unknown"),
         ("", "unknown"),
     ],

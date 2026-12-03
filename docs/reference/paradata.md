@@ -17,8 +17,9 @@ by AMČR distribution name and SHA-512, never by a path:
 * **Parameters** (`parameters`): what shaped the output, e.g. the OCR engine of the extract stages (`ocr_engine`)
   and the docproc version a record was built from.
 * **A failed run** says `action_status: failed`, with the error, and writes no record. A batch stage in which an
-  input failed says so too, and exits 1, after processing the other inputs; the run summary of a pipeline that
-  stopped at such a stage merges its paradata, so it says `failed` as well.
+  input failed says so too, and exits 1, after processing the other inputs; so does a stage that stops on an
+  exception (`error` names it). The run summary of a pipeline that stopped says `failed` as well, with the reason
+  in `error`, even when the stage that stopped wrote no paradata.
 
 The record carries no run data: no stamp, no run id, no licence. A service call returns its paradata as a Process
 Run Crate `CreateAction` (`atrium_rocrate.action_from_paradata`).
@@ -52,7 +53,8 @@ limit that would trim, skip or stop content fails the run instead.
 
 **Log Location**
 
-By default, JSON logs are written to the `paradata/` directory following the naming convention
+By default, JSON logs are written to the `paradata/` directory (under `run_pipeline.py`, its `--paradata-dir`,
+which it passes to the stages as `PARADATA_DIR`) following the naming convention
 `<YYMMDD-HHmmss>-<8 hex>_<program>.json`, and `run_pipeline.py`'s merged run summary as
 `<YYMMDD-HHmmss>-<8 hex>_ocr-postprocess_pipeline-run.json` (its own UTC `run_id` and the first 8 hex digits of its
 `run_uuid`); a run's logs belong beside its **outputs**, and `paradata/` itself is git-ignored.

@@ -275,7 +275,7 @@ class Flaky(nn.Module):
         return self.inner(input_ids, **kwargs)
 
 
-texts = ["Praha 1932", "v klášteře Strahovském.", "a", "Opomenulé nebo opozděné ohlášení", "oueussd", "x y z"]
+texts = ["Praha 1932", "na okraji vesnice.", "a", "Neohlášené nebo pozdě ohlášené", "oueussd", "x y z"]
 tok = Tokenizer()
 now = tu.calculate_perplexity_batch(texts, model, tok, "cpu")
 before = previous_body(texts, model, tok, "cpu")

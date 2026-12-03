@@ -50,9 +50,9 @@ import text_util as tu  # noqa: E402
 EXPECTED_LANGS, KNOWN_BASES = _load_lang_config(str(_ROOT / "setup" / "config.txt"))
 
 LONG_CLEAN = [
-    ("Laskavostí tohoto pána bylo mi dovoleno již roku 1919 na", "ces_Latn", 1.0, 36.0),
-    ("Opomenulé nebo opozděné ohlášení trestú se pokutou peněžitou", "ces_Latn", 1.0, 34.0),
-    ("svým jménem, nýbrž i lidovým podáním které tvrdí že v místech", "ces_Latn", 1.0, 38.0),
+    ("Díky ochotě majitele pozemku jsme mohli již roku 1924 na", "ces_Latn", 1.0, 36.0),
+    ("Neohlášené nebo pozdě ohlášené nálezy se trestají pokutou", "ces_Latn", 1.0, 34.0),
+    ("svým názvem, nýbrž i místní pověstí která praví že na tomto", "ces_Latn", 1.0, 38.0),
 ]
 LONG_GARBAGE = [
     ("qw xz vbn mkl asd fgh jkl", "vie_Latn", 0.20, 7000.0),

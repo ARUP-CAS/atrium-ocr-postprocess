@@ -378,3 +378,43 @@ def test_a_failed_page_fails_the_layoutreader_stage_and_writes_no_record_for_its
     record = json.loads(paradata.read_text(encoding="utf-8"))
     assert record["action_status"] == "failed"
     assert [s["file"] for s in record["skipped_files_detail"]] == ["bad-2.alto.xml"]
+
+
+def test_a_page_list_without_a_page_fails_the_layoutreader_stage(tmp_path, monkeypatch):
+    """D13: a header-only CSV divided by zero in the success rate, after the paradata said `completed`."""
+    import json
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PARADATA_DIR", raising=False)
+    csv_path = tmp_path / "stats.csv"
+    csv_path.write_text("file,page,textlines,illustrations,graphics,strings,path\n", encoding="utf-8")
+    monkeypatch.setattr(lytrdr, "OUTPUT_TEXT_DIR", str(tmp_path / "PAGE_TXT_LR"))
+    assert lytrdr.main(["--input-csv", str(csv_path)]) == 1
+    (paradata,) = (tmp_path / "paradata").glob("*.json")
+    record = json.loads(paradata.read_text(encoding="utf-8"))
+    assert record["action_status"] == "failed" and record["error"] == "stats.csv lists no page to extract"
+
+
+def test_a_model_that_does_not_load_fails_the_layoutreader_stage(tmp_path, monkeypatch):
+    """The worker exits when the model does not load: the paradata said `completed` (the `finally`)."""
+    import json
+    import types
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PARADATA_DIR", raising=False)
+    page = _write(tmp_path, "doc-1.alto.xml", _alto_doc("<TextBlock/>"))
+    csv_path = tmp_path / "stats.csv"
+    csv_path.write_text(f"file,page,textlines,illustrations,graphics,strings,path\ndoc,1,0,0,0,0,{page}\n")
+    monkeypatch.setattr(lytrdr, "OUTPUT_TEXT_DIR", str(tmp_path / "PAGE_TXT_LR"))
+    monkeypatch.setattr(lytrdr, "torch", types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: True)))
+
+    def no_model():
+        print("Failed to load model in worker: no checkpoint")
+        sys.exit(1)
+
+    monkeypatch.setattr(lytrdr, "init_worker", no_model)
+    with pytest.raises(SystemExit):
+        lytrdr.main(["--input-csv", str(csv_path)])
+    (paradata,) = (tmp_path / "paradata").glob("*.json")
+    record = json.loads(paradata.read_text(encoding="utf-8"))
+    assert record["action_status"] == "failed" and record["error"] == "SystemExit: 1"

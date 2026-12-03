@@ -12,8 +12,8 @@ One row per page:
 
 ```
 file, page, textlines, illustrations, graphics, strings, path
-CTX200205348, 1, 33, 1, 10, 163, /lnet/.../A-PAGE/CTX200205348/CTX200205348-1.alto.xml
-CTX200205348, 2, 0, 1, 12, 0, /lnet/.../A-PAGE/CTX200205348/CTX200205348-2.alto.xml
+CTX000000001, 1, 2, 0, 0, 17, data_samples/PAGE_ALTO/CTX000000001/CTX000000001-1.alto.xml
+CTX000000001, 2, 2, 0, 0, 12, data_samples/PAGE_ALTO/CTX000000001/CTX000000001-2.alto.xml
 ...
 
 ```

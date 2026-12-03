@@ -236,7 +236,7 @@ LDL_ALLOWED_FOLLOW          = .,/:%-;?)=
 # floor instead of falling through the ordinary valid-word-ratio scoring.
 HEADLINE_MAX_WORDS          = 8
 # Pure-digit tokens longer than this are treated as GARBAGE, not harmless
-# structural numbering — keeps archive/stamp codes (e.g. "6694", "1920")
+# structural numbering — keeps archive/stamp codes (e.g. "4127", "1931")
 # from being swept up as forgiven captions.
 HEADLINE_MAX_DIGITS         = 2
 GARBAGE_KEEP_CHARS          =

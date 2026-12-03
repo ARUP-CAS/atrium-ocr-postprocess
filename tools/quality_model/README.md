@@ -77,7 +77,7 @@ or the real thing:
 python tools/quality_model/build_dataset.py \
     --input-glob 'data_samples/DOC_LINE_CATEG/*.csv' \
     --scorer offline --seed 23 --variants-per-clear 3 \
-    --gold-docs CTX192100040 \
+    --gold-docs CTX000000001 \
     --out /tmp/dataset.csv          # + /tmp/dataset.csv.manifest.json
 
 # real relabelling pass (needs the ML stack + GPU)

@@ -132,7 +132,7 @@ CASES = [
     ),
     C(
         "extreme_ppl_weak_language",
-        "Opomenulé nebo opozděné ohlášení trestů se pokutou",
+        "Neohlášené nebo pozdě ohlášené nálezy se trestají",
         "ces_Latn",
         0.60,
         3500,
@@ -143,7 +143,7 @@ CASES = [
     ),
     C(
         "extreme_ppl_confident_language",
-        "Opomenulé nebo opozděné ohlášení trestů se pokutou",
+        "Neohlášené nebo pozdě ohlášené nálezy se trestají",
         "ces_Latn",
         0.95,
         2500,
@@ -164,7 +164,7 @@ CASES = [
     ),
     C(
         "absolute_ppl_upright_czech",
-        "Opomenulé nebo opozděné ohlášení trestů se pokutou",
+        "Neohlášené nebo pozdě ohlášené nálezy se trestají",
         "ces_Latn",
         0.95,
         35000,
@@ -207,7 +207,7 @@ CASES = [
     ),
     C(
         "garbage_density_trailing_fill",
-        "Popis nálezu ........",
+        "Popis lokality ........",
         "ces_Latn",
         0.80,
         300,
@@ -311,7 +311,7 @@ CASES = [
     ),
     C(
         "forgiven_numbered_headline",
-        "2, Popis nálezu i - 3",
+        "3, Popis lokality i - 4",
         "ces_Latn",
         0.60,
         900,
@@ -443,7 +443,7 @@ CASES = [
     ),
     C(
         "band_clear",
-        "Opomenulé nebo opozděné ohlášení trestů se pokutou peněžitou",
+        "Neohlášené nebo pozdě ohlášené nálezy se trestají pokutou",
         "ces_Latn",
         1.0,
         153,
@@ -721,9 +721,9 @@ def test_the_cases_cover_every_category_and_the_documented_overrides():
         ("5.3.", "Non-text", "5.3."),
         ("- 14 -", "Non-text", "- 14 -"),
         ("XIV.", "Non-text", "XIV."),
-        ("A1739", "Non-text", "A1739"),
-        ("CTX200205348", "Non-text", "CTX200205348"),
-        ("A679/2015", "Non-text", "A679/2015"),
+        ("A1234", "Non-text", "A1234"),
+        ("CTX000000001", "Non-text", "CTX000000001"),
+        ("A101/2020", "Non-text", "A101/2020"),
         ("123/456", "Non-text", "123/456"),
         ("dva", "Non-text", "dva"),  # under four characters
         ("váha 90,9g", "Non-text", "váha 90,9g"),  # a measurement: the archive-reference rule takes it first

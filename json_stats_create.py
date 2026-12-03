@@ -122,22 +122,11 @@ def main(argv=None):
     parser.add_argument("-o", "--output", default="json_stats.csv", help="Output CSV file path")
     args = parser.parse_args(argv)
 
-    if os.path.exists(args.output):
-        os.remove(args.output)
-
-    subdirs = [
-        os.path.join(args.input_folder, d)
-        for d in sorted(os.listdir(args.input_folder))
-        if os.path.isdir(os.path.join(args.input_folder, d))
-    ]
-
-    first = True
-
     _logger = ParadataLogger(
         program="ocr-postprocess",
         # Settings only (atrium-project#84 decision 1): the pages read and the CSV written are entries.
         config={"script": "json_stats_create"},
-        paradata_dir="paradata",
+        paradata_dir=document_hook.stage_paradata_dir(),
         output_types=["csv"],
         config_dir=os.path.join(os.path.dirname(os.path.abspath(__file__)), "setup"),
     )
@@ -146,6 +135,16 @@ def main(argv=None):
     _skips = document_hook.StageSkips(_logger)  # D13: a page file that fails fails the stage
 
     try:
+        if os.path.exists(args.output):
+            os.remove(args.output)
+        # Inside the try: a folder that cannot be listed fails the stage's paradata too (D13).
+        subdirs = [
+            os.path.join(args.input_folder, d)
+            for d in sorted(os.listdir(args.input_folder))
+            if os.path.isdir(os.path.join(args.input_folder, d))
+        ]
+        first = True
+
         for scan_dir in [*subdirs, args.input_folder]:
             stats, doc_inputs, doc_skips = process_json_files(scan_dir)
             stats = without_failed_documents(stats, [sk_path for sk_path, _reason in doc_skips])
@@ -169,6 +168,9 @@ def main(argv=None):
             _logger.add_output_files(args.output)
         print("Done.")
         status = _skips.exit_status(_total_inputs)
+    except BaseException as exc:  # a crash fails the stage's paradata too (D13)
+        document_hook.stage_crashed(_logger, exc)
+        raise
     finally:
         _logger.finalize(input_total=_total_inputs)
     return status

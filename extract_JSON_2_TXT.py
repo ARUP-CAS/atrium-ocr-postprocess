@@ -209,22 +209,6 @@ def main(argv: Optional[list] = None) -> int:
     # (#31 Phase 5) --input-csv: run_pipeline passes its --input-csv here too.
     input_csv = args.input_csv or INPUT_CSV
 
-    try:
-        df = document_hook.read_page_index(input_csv)  # (#31 Phase 5) `0001` stays `0001`
-    except FileNotFoundError as e:
-        print(f"CRITICAL ERROR: Could not find input file {input_csv}")
-        raise SystemExit(1) from e
-
-    print(f"Loaded {len(df)} pages to extract.")
-
-    tasks = []
-    for _, row in df.iterrows():
-        tasks.append((row["file"], row["page"], row["path"], OUTPUT_TEXT_DIR))
-
-    if not tasks:
-        print("No pages to extract.")
-        return 0
-
     _logger = ParadataLogger(
         program="ocr-postprocess",
         config={
@@ -233,19 +217,37 @@ def main(argv: Optional[list] = None) -> int:
             "n_workers": MAX_WORKERS,
             "force_single_page": force_single_page,
         },
-        paradata_dir="paradata",
+        paradata_dir=document_hook.stage_paradata_dir(),
         output_types=["txt"],
         config_dir=str(Path(__file__).resolve().parent / "setup"),
     )
     # No log_component() call needed: stdlib json parsing only, no licensed
     # external component (same as extract_ALTO_2_TXT.py's alto-tools method).
-    _total_inputs = len(tasks)
+    _total_inputs = 0
 
-    _doc_cfg = configparser.ConfigParser()
-    _doc_cfg.read(CONFIG_PATH, encoding="utf-8")
-    _document_json_dir = document_hook.resolve_document_json_dir(_doc_cfg.get("DOCUMENT", "JSON_DIR", fallback=""))
-
+    # The page list is read inside the try, so a missing or empty one fails the paradata too (D13).
     try:
+        try:
+            df = document_hook.read_page_index(input_csv)  # (#31 Phase 5) `0001` stays `0001`
+        except FileNotFoundError:
+            print(f"CRITICAL ERROR: Could not find input file {input_csv}")
+            _logger.fail(f"the page statistics CSV {os.path.basename(input_csv)} was not found")
+            return 1
+
+        print(f"Loaded {len(df)} pages to extract.")
+
+        tasks = []
+        for _, row in df.iterrows():
+            tasks.append((row["file"], row["page"], row["path"], OUTPUT_TEXT_DIR))
+
+        if not tasks:
+            return document_hook.no_pages_to_extract(_logger, input_csv)
+        _total_inputs = len(tasks)
+
+        _doc_cfg = configparser.ConfigParser()
+        _doc_cfg.read(CONFIG_PATH, encoding="utf-8")
+        _document_json_dir = document_hook.resolve_document_json_dir(_doc_cfg.get("DOCUMENT", "JSON_DIR", fallback=""))
+
         print(f"Extracting with {MAX_WORKERS} workers...")
         with concurrent.futures.ProcessPoolExecutor(max_workers=MAX_WORKERS) as executor:
             results = list(tqdm(executor.map(extract_single_page, tasks), total=len(tasks)))
@@ -287,6 +289,9 @@ def main(argv: Optional[list] = None) -> int:
             )
         print("Done.")
         status = skips.exit_status(_total_inputs)
+    except BaseException as exc:  # a crash fails the stage's paradata too (D13)
+        document_hook.stage_crashed(_logger, exc)
+        raise
     finally:
         _logger.finalize(input_total=_total_inputs)
     return status

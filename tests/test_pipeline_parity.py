@@ -495,7 +495,7 @@ EDGE_CASES: list[tuple[str, dict]] = [
         "rescue_forgiven_headline",
         dict(
             qs=0.30,
-            txt="4. Literatura 5",
+            txt="6. Prameny 7",
             wc=3,
             vowel_ratio=0.40,
             perplexity=900.0,

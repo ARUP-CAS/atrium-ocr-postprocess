@@ -337,7 +337,7 @@ def main(argv=None):
         # Settings only (atrium-project#84 decision 1): the config file, the CSVs read and the stats
         # written are entries by file name and SHA-512.
         config={"standard_cols": sorted(STANDARD_COLS)},
-        paradata_dir="paradata",
+        paradata_dir=document_hook.stage_paradata_dir(),
         output_types=["csv"],
         config_dir=str(Path(__file__).resolve().parent / "setup"),
     )
@@ -402,6 +402,9 @@ def main(argv=None):
             print("No valid page stats could be aggregated.")
         status = skips.exit_status(len(csv_files))
 
+    except BaseException as exc:  # a crash fails the stage's paradata too (D13)
+        document_hook.stage_crashed(logger, exc)
+        raise
     finally:
         logger.finalize(input_total=len(csv_files))
     return status

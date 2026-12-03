@@ -1597,7 +1597,7 @@ def _trailing_fill_rescued(text_source: str, valid_word_ratio: float, word_count
 
 def is_forgiven_headline(text: str, garbage_density: float) -> bool:
     """(#3 2026-07-02 calibration) Recognise short numbered headlines/captions
-    (``"2, Popis nálezu i - 3"``, ``"Plánek č. 1"``) and bare domain
+    (``"3, Popis lokality i - 4"``, ``"Řez č. 2"``) and bare domain
     abbreviations (``mm``, ``Tb.``, ``č.neg.``) that would otherwise mis-route
     to Trash/Non-text purely because the digits/symbols around one or two real
     words drag ``valid_word_ratio`` down.
@@ -1621,10 +1621,10 @@ def is_forgiven_headline(text: str, garbage_density: float) -> bool:
     A line is forgiven only when it carries BOTH real *content* (a clean word,
     abbreviation, or function word) AND genuine numbering/abbreviation *context*
     (a digit, roman numeral, or domain abbreviation). Requiring the context term
-    is what keeps a bare short prose fragment (``"popel dřevo kůstky"``) — no
+    is what keeps a bare short prose fragment (``"popel úlomky ozdobky"``) — no
     numbering, no abbreviation — out of the forgiveness path; those must route on
     their own quality score, exactly as before this pass. Every DanaKriv example
-    carries such context (``2, ...``, ``4. ...``, ``Plánek č. 1``, ``mm``).
+    carries such context (``3, ...``, ``6. ...``, ``Řez č. 2``, ``mm``).
 
     Deliberately tight: a single OCR-mangled token (``oAOrt``, ``vyt1ačená``)
     or an over-long digit run (an archive/stamp code, not a caption number)

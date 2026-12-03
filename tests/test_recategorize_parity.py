@@ -48,7 +48,7 @@ pytestmark = pytest.mark.skipif(
         "Tb. IX. ,2. č.neg.430. -",
         "Tb. X. ,1. Č. neg. 432. .",
         "Obsah :",
-        "2, Popis nálezu i - 3",
+        "3, Popis lokality i - 4",
         "V Prase 15. 1. 1995",
         "Trať čp. 34, 35, 36",
     ],

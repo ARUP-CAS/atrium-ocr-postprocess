@@ -64,7 +64,7 @@ USAGE
     python3 tools/short_garbage_witness_report.py --input-dir /path/to/DOC_LINE_CATEG
 
     # a single document, with examples of every clause
-    python3 tools/short_garbage_witness_report.py DOC_LINE_CATEG/CTX200205348.csv --examples 8
+    python3 tools/short_garbage_witness_report.py DOC_LINE_CATEG/CTX000000001.csv --examples 8
 
     # write the candidate lines out for blind annotation
     python3 tools/short_garbage_witness_report.py --input-dir DOC_LINE_CATEG \

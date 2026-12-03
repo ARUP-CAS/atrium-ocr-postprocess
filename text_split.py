@@ -337,7 +337,7 @@ def main(argv=None) -> int:
             "options": {k: list(v) if isinstance(v, tuple) else v for k, v in vars(options).items()},
             "source_origin_by_kind": origin_by_kind,
         },
-        paradata_dir="paradata",
+        paradata_dir=document_hook.stage_paradata_dir(),
         output_types=["txt", "csv"],
         config_dir=os.path.join(os.path.dirname(os.path.abspath(__file__)), "setup"),
     )
@@ -458,6 +458,9 @@ def main(argv=None) -> int:
                 skips.skip(name, f"output_failed: {exc}")
                 print(f"  -> failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         status = skips.exit_status(len(candidates))
+    except BaseException as exc:  # a crash fails the stage's paradata too (D13)
+        document_hook.stage_crashed(_logger, exc)
+        raise
     finally:
         _write_csv(os.path.join(args.output_dir, INGEST_REPORT), INGEST_COLUMNS, ingest_rows)
         _write_csv(os.path.join(args.output_dir, PAGES_REPORT), PAGES_COLUMNS, page_rows)

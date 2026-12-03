@@ -190,11 +190,13 @@ text-lines run does not overwrite the ALTO methods' `data_samples/test_alto_stat
 * **text-lines extras:** without `--input-dir` it reads `[PIPELINE].INPUT_DIR_TEXT`
 (`data_samples/TEXT`); `--source-origin ocr:<engine>` reaches the split stage of every method.
 * **Failures:** a stage in which a document, a page or a CSV failed exits 1, with `action_status: failed` in
-its paradata. The pipeline stops at that stage, still merges the paradata of the stages that ran (the
-failed one included, so the run summary says `failed` too) and exits 1. An output an earlier run already
-wrote, and that is still current, is resumed: that is not a failure.
-* **Output:** a merged `<YYMMDD-HHmmss>-<8 hex>_ocr-postprocess_pipeline-run.json` in the `paradata/`
-directory, alongside the individual per-stage logs: the summary's own UTC `run_id` and the first 8 hex digits
+its paradata; so does a stage that stops on an exception (its paradata name it), and an extractor given a page
+list without a page. The pipeline stops at that stage, still merges the paradata of the stages that ran (the
+failed one included) and exits 1. Its run summary then says `failed` and names the reason (`error`), even when
+the stage that stopped wrote no paradata. An output an earlier run already wrote, and that is still current, is
+resumed: that is not a failure.
+* **Output:** a merged `<YYMMDD-HHmmss>-<8 hex>_ocr-postprocess_pipeline-run.json` in `--paradata-dir`
+(`[PIPELINE].PARADATA_DIR`, default `paradata/`), where every stage writes its own log too: the summary's own UTC `run_id` and the first 8 hex digits
 of its `run_uuid`, so two runs started in the same second do not overwrite each other's summary.
 
 > [!NOTE]
@@ -703,7 +705,8 @@ re-recognition campaign. No stage of this tool re-reads a page.
 A file, a page or a line that cannot be read or scored writes nothing partial on any path. Building a record fails as
 a whole. A batch stage processes its other inputs, then fails (exit status 1, `action_status: failed` in its
 paradata), and the pipeline stops there; an output an earlier run wrote, and that is still current, is resumed, not
-failed.
+failed. A stage that stops on an exception says `failed` too, and so does an extractor given a page list without a
+page, or with a row that lacks its file, page or path.
 
 | Path                                    | What it does                                                                                                                                                                                                                                                                                                                                                                                            |
 |-----------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

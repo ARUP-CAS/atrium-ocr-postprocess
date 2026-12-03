@@ -165,28 +165,11 @@ def main(argv=None):
     parser.add_argument("-o", "--output", default="alto_stats.csv", help="Output CSV file path")
     args = parser.parse_args(argv)
 
-    # --- 2. Prepare Output File ---
-    # Remove the output file if it already exists, so we start fresh
-    if os.path.exists(args.output):
-        os.remove(args.output)
-
-    # --- 3. Find Subdirectories ---
-    # This script is designed to check the root input_folder *and*
-    # one level of subdirectories.
-    subdirs = [
-        os.path.join(args.input_folder, d)
-        for d in sorted(os.listdir(args.input_folder))
-        if os.path.isdir(os.path.join(args.input_folder, d))
-    ]
-
-    # 'first' flag is used to ensure we only write the CSV header *once*
-    first = True
-
     _logger = ParadataLogger(
         program="ocr-postprocess",
         # Settings only (atrium-project#84 decision 1): the pages read and the CSV written are entries.
         config={"script": "alto_stats_create"},
-        paradata_dir="paradata",
+        paradata_dir=document_hook.stage_paradata_dir(),
         output_types=["csv"],
         config_dir=os.path.join(os.path.dirname(os.path.abspath(__file__)), "setup"),
     )
@@ -195,6 +178,24 @@ def main(argv=None):
     _skips = document_hook.StageSkips(_logger)  # D13: a page file that fails fails the stage
 
     try:
+        # --- 2. Prepare Output File ---
+        # Remove the output file if it already exists, so we start fresh
+        if os.path.exists(args.output):
+            os.remove(args.output)
+
+        # --- 3. Find Subdirectories ---
+        # This script is designed to check the root input_folder *and*
+        # one level of subdirectories. Inside the try: a folder that cannot be listed fails the
+        # stage's paradata too (D13).
+        subdirs = [
+            os.path.join(args.input_folder, d)
+            for d in sorted(os.listdir(args.input_folder))
+            if os.path.isdir(os.path.join(args.input_folder, d))
+        ]
+
+        # 'first' flag is used to ensure we only write the CSV header *once*
+        first = True
+
         # --- 4. Process Subdirectories ---
         for subdir in subdirs:
             stats, doc_inputs, doc_skips = process_alto_files_with_alto_tools(subdir)
@@ -240,6 +241,9 @@ def main(argv=None):
             _logger.add_output_files(args.output)
         print("Done.")
         status = _skips.exit_status(_total_inputs)
+    except BaseException as exc:  # a crash fails the stage's paradata too (D13)
+        document_hook.stage_crashed(_logger, exc)
+        raise
     finally:
         _logger.finalize(input_total=_total_inputs)
     return status

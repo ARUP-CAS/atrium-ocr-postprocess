@@ -51,8 +51,12 @@ Failures (D13)
 --------------
 Every stage exits non-zero when an input failed (a document, a page, a CSV that could
 not be processed; a resume of an output an earlier run wrote is not a failure), and
-its paradata say `failed`. The pipeline stops at that stage, merges the paradata of the
-stages that ran, the failed one included (so the run summary says `failed`), and exits 1.
+its paradata say `failed`; so do a stage that stops on an exception and an extractor
+given a page list without a page. The pipeline stops at that stage, merges the paradata
+of the stages that ran, the failed one included, and exits 1. The run summary of a run
+that stopped says `failed` and names the reason (`error`), even when the stage that
+stopped wrote no paradata. The stages write their paradata to --paradata-dir
+(passed to them as PARADATA_DIR).
 
 Configuration
 -------------
@@ -307,12 +311,15 @@ def _run_stage(name: str, cmd: List[str], paradata_dir: Path) -> List[str]:
     """Run one stage as a subprocess; return NEW paradata JSON paths it produced.
 
     A non-zero exit raises RuntimeError, whose `paradata` attribute lists the paradata the failed stage
-    wrote (`action_status: failed`, D13): the run summary merges them, so it says `failed` too."""
+    wrote (`action_status: failed`, D13): the run summary merges them, so it says `failed` too.
+
+    The stage writes its paradata to `paradata_dir`, passed as `PARADATA_DIR`
+    (`document_hook.stage_paradata_dir()`); the stages wrote to `paradata/` whatever --paradata-dir said."""
     print(f"\n{'=' * 78}\n> STAGE: {name}\n  $ {' '.join(cmd)}\n{'=' * 78}", flush=True)
 
     before = _snapshot(paradata_dir)
     time.sleep(1.1)  # run_id has 1-second resolution; avoid collisions
-    result = subprocess.run(cmd)
+    result = subprocess.run(cmd, env={**os.environ, "PARADATA_DIR": str(paradata_dir)})
 
     after = _snapshot(paradata_dir)
     new = sorted(after - before)
@@ -708,6 +715,12 @@ def main() -> int:
     merged = _merge_run_summary(collected, paradata_dir, args.summary_out, settings["method"], skipped_names)
 
     data = json.loads(Path(merged).read_text(encoding="utf-8"))
+    if aborted:
+        # Not a complete run (D13), whatever its stages' paradata say: a stage that crashed before it
+        # could write them, or a record asked for and not written, left a summary that said
+        # `completed`.
+        data.update(action_status="failed", error=aborted)
+        Path(merged).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     # An aborted run still merges the paradata of the stages that did finish (it is evidence of what
     # was produced), but it is not a complete run: it said so on stderr and then exited 0, so a SLURM
     # job, a Kubernetes Job or CI that classify crashed in read "success" over stale or partial outputs.

@@ -123,7 +123,7 @@ class TestFullPipelineSmoke:
         # Diacritic-rich Czech prose dense in short function words must reach Clear
         # now that compute_valid_ratio counts those short words (#3 C).
         clear_lines = [
-            "svým jménem, nýbrž i lidovým podáním,které tvrdí,že v místech těchto stávala",
+            "svým názvem, nýbrž i místní pověstí,která praví,že na tomto návrší stávala",
             "Pátral Jsem v první řadě po stříbrných penězích .které prý",
         ]
         for line in clear_lines:

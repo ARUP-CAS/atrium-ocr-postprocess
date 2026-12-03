@@ -1,12 +1,14 @@
 """
 calibration_fixtures.py
 =======================
-Real-text fixtures harvested from CTX192100040 (typed archaeological report)
-and CTX192601143 (handwritten scribble page) for the #3 categorisation suite.
+Fixtures for the #3 categorisation suite. The prose, stamp and caption lines are invented
+(atrium-project#16): each stands in for a line of a typed report or a handwritten page and is
+scored into the same category, through the same route, at the swept bounds of the tuning
+constants (tests/test_rotation_regression.py). The garbage lines are OCR output without words.
 
 Each fixture is (text, frozen_ppl, frozen_orig_lang_score, expected_categ, note).
-`ppl` and `lang_score` are the values already produced by the GPU/FastText
-stage for that exact line, so a test can feed them straight into the
+`ppl` and `lang_score` are the values the GPU/FastText stage produced for the line
+each fixture stands in for, so a test can feed them straight into the
 pre_filter -> compute_quality_score -> categorize_line path WITHOUT any model,
 exactly like tests/test_smoke.py::_process_mocked_line.
 
@@ -20,24 +22,24 @@ import pytest
 
 # ── CLEAR: clean, confident Czech prose. Regression guard against demotion. ──
 CLEAR = [
-    ("v klášteře Strahovském.", 119.50, 1.0000, "Clear", "short clean Czech with a trailing period"),
-    ("republiky československé", 15.88, 0.9136, "Clear", "two-word clean Czech, low ppl"),
+    ("na okraji vesnice.", 119.50, 1.0000, "Clear", "short clean Czech with a trailing period"),
+    ("dějin středověkých", 15.88, 0.9136, "Clear", "two-word clean Czech, low ppl"),
     (
-        "Laskavostí tohoto pána bylo mi dovoleno již roku 1919 na",
+        "Díky ochotě majitele pozemku jsme mohli již roku 1924 na",
         60.00,
         1.0000,
         "Clear",
         "long clean prose with an embedded year (no LDL false-trigger)",
     ),
     (
-        "Opomenulé nebo opozděné ohlášení trestú se pokutou peněžitou",
+        "Neohlášené nebo pozdě ohlášené nálezy se trestají pokutou",
         153.00,
         1.0000,
         "Clear",
-        "long clean prose, rot_ratio 0.64 — must NOT be rot-penalised",
+        "long clean prose, rot_ratio 0.58 — must NOT be rot-penalised",
     ),
     (
-        "svým jménem, nýbrž i lidovým podáním,které tvrdí,že v místech těchto stávala",
+        "svým názvem, nýbrž i místní pověstí,která praví,že na tomto návrší stávala",
         26.62,
         1.0000,
         "Clear",
@@ -46,46 +48,46 @@ CLEAR = [
     # (#3 Problem 2) clean Czech stranded at Noisy/0.8499 by the valid_ratio cap;
     # recovered to Clear via the LM-confident upright-Czech Clear-band bypass.
     (
-        "í nezpůsobilost ke službě nebyla",
+        "í způsobilost k hlášení nebyla",
         66.00,
         1.0000,
         "Clear",
         "(#3 P2) raw QS >= 0.85, ppl 66, valid_ratio < 0.85 — LM bypass recovers Clear",
     ),
     (
-        "Klademe si za čest oznámiti, že jsme počátkem září t.r,",
+        "Dovolujeme si oznámiti, že jsme koncem května t.r,",
         79.50,
         1.0000,
         "Clear",
         "(#3 P2) ppl 79.5, fragments (t.r) under-count valid_ratio — LM bypass recovers",
     ),
     (
-        "li domovská příslušnost pochybna.",
+        "li stáří sídliště sporné.",
         58.00,
         0.9999,
         "Clear",
         "(#3 P2) leading OCR fragment 'li' under-counts valid_ratio; low ppl recovers",
     ),
     (
-        "ězenim až do 5 dnů.",
+        "ěřenim až do 4 dnů.",
         123.00,
         0.9988,
         "Clear",
-        "(#3 P2) leading fragment 'ězenim' + number; ppl < 180 recovers Clear",
+        "(#3 P2) leading fragment 'ěřenim' + number; ppl < 180 recovers Clear",
     ),
 ]
 
 # ── NOISY: readable but degraded; must stay usable, never Clear, never Trash. ─
 NOISY = [
     (
-        "Maždý taxou vojenskou povinný jest povinen až do",
+        "Maždý nálezce movitých věcí jest povinný až do",
         268.00,
         0.6481,
         "Noisy",
         "leading typo Maždy<-Každy lowers valid_ratio just under Clear",
     ),
     (
-        "Pončeni o povinnosti ku taxo vojenské.",
+        "Pončeni o povinnosti ku hlášení nálezu.",
         304.00,
         0.8557,
         "Noisy",
@@ -93,13 +95,13 @@ NOISY = [
         "(known limitation — would need a dictionary to demote)",
     ),
     (
-        "taxo vojenské.",
+        "kůlo jamkové.",
         223.00,
         0.9191,
         "Noisy",
         "short readable Czech; expected Noisy on the trailing '.' + 2-word fragment",
     ),
-    ("statků v Praze.", 644.00, 1.0000, "Noisy", "3-word clean fragment, must not be Trashed by short/rot penalties"),
+    ("dvorů v Kolíně.", 644.00, 1.0000, "Noisy", "3-word clean fragment, must not be Trashed by short/rot penalties"),
 ]
 
 # ── TRASH (handwriting garbage): word-like random letters + high ppl. ────────
@@ -176,7 +178,7 @@ TRASH_INVERTED = [
 #
 # Every fixture above this point carries Czech diacritics, so the suite was
 # structurally blind to the lines `rule_short_garbage` actually fires on:
-# 1-3 tokens, no diacritics, weak language ID. @david-spacil reported the gap
+# 1-3 tokens, no diacritics, weak language ID. A reviewer reported the gap
 # (issue #30) and offered three candidates. Scored the way PRODUCTION scores
 # them, all three are Trash on current `test` — the "green on master, therefore
 # non-discriminating" reading came from `_categ`/`_process_mocked_line`
@@ -217,95 +219,95 @@ NOTATION_SHORT = [
 
 # ── NON-TEXT: numeric / code / stamp content. ───────────────────────────────
 NON_TEXT = [
-    ("\u010d: 6694 /1920.", None, None, "Non-text", "file-number stamp"),
-    ("434.", None, None, "Non-text", "bare numeral + period"),
-    ("2742/2%", None, None, "Non-text", "stamp-like ratio pattern"),
+    ("\u010d: 4127 /1931.", None, None, "Non-text", "file-number stamp"),
+    ("517.", None, None, "Non-text", "bare numeral + period"),
+    ("3816/4%", None, None, "Non-text", "stamp-like ratio pattern"),
     ("P. T. Pan", None, None, "Non-text", "spaced-initials salutation, no real prose"),
 ]
 
 # ── REGRESSION GUARDS: clean high-rot Czech that the rot penalty must spare. ─
 ROT_FALSE_POSITIVE_GUARDS = [
     (
-        "eni - trest\u00e1 so pokutou pen\u00e9\u017eitou",
+        "en\u00ed - hl\u00e1s\u00ed so \u00fa\u0159adu p\u00edsemn\u00e9",
         624.00,
         0.6824,
         "Noisy",
-        "rot 0.59, weird 0 — currently Trash 0.45, MUST recover to >= Noisy",
+        "rot 0.55, weird 0 — currently Trash 0.45, MUST recover to >= Noisy",
     ),
     (
-        "Sm\u011brem sev.z\u00e1p.od m\u011bstyse Lod\u011bnice,1 hod.cesty - vzdu\u0161nou",
+        "Sm\u011brem sev.v\u00fdch.od h\u00e1jovny pod vrchem,2 hod.cesty - lesn\u00ed",
         644.00,
         1.0000,
         "Noisy",
-        "rot 0.71, fully readable — must not be depressed",
+        "rot 0.64, fully readable — must not be depressed",
     ),
     (
-        "spoustu st\u0159epin z n\u00e1dob, popel d\u0159ev\u011bnn\u00fd a rozli\u010dn\u00e9 k\u016fstky.N\u00e1doby J soux",
+        "spousty \u00falomk\u016f z m\u00eds, popel zuhelnat\u011bl\u00fd a drobn\u00e9 kost\u011bnn\u00e9 ozdobky.M\u00edsy J soux",
         203.00,
         1.0000,
         "Noisy",
-        "rot 0.64, readable prose",
+        "rot 0.63, readable prose",
     ),
 ]
 
-# ── HEADLINE_NUMBERED: short numbered headlines/captions, real           ──
-# ── CTX199603106 lines from the 2026-07-02 DanaKriv review. ──────────────
+# ── HEADLINE_NUMBERED: short numbered headlines/captions, invented in    ──
+# ── the shape of the lines of the 2026-07-02 review. ─────────────────────
 HEADLINE_NUMBERED = [
     (
-        "2, Popis nálezu i - 3",
+        "3, Popis lokality i - 4",
         268.00,
         0.9790,
         "Noisy",
-        "(#3 DanaKriv) numbered caption — forgiven-headline floor rescues it from Trash",
+        "(#3) numbered caption — forgiven-headline floor rescues it from Trash",
     ),
     (
-        "4. Literatura 5",
+        "6. Prameny 7",
         334.00,
         0.3869,
         "Noisy",
-        "(#3 DanaKriv) numbered TOC heading — forgiven-headline floor rescues it from Trash",
+        "(#3) numbered TOC heading — forgiven-headline floor rescues it from Trash",
     ),
     (
-        "7, Plánky 1 - 2",
+        "8, Fotografie 1 - 3",
         153.00,
         0.6903,
         "Noisy",
-        "(#3 DanaKriv) numbered caption — forgiven-headline floor rescues it from Trash",
+        "(#3) numbered caption — forgiven-headline floor rescues it from Trash",
     ),
     (
-        "Plánek č. 1",
+        "Řez č. 2",
         82.00,
         1.0000,
         "Noisy",
-        "(#3 DanaKriv) numbered caption with abbreviation — forgiven-headline floor",
+        "(#3) numbered caption with abbreviation — forgiven-headline floor",
     ),
 ]
 
 # ── SHORT_EXCEPTIONS: bare domain abbreviations/units, 2026-07-02 review. ─
 SHORT_EXCEPTIONS = [
-    ("mm", 900.0, 0.50, "Noisy", "(#3 DanaKriv) bare unit — forgiven-headline floor escapes the <4-chars gate"),
-    ("cm", 900.0, 0.50, "Noisy", "(#3 DanaKriv) bare unit — forgiven-headline floor escapes the <4-chars gate"),
-    ("Tb.", 900.0, 0.50, "Noisy", "(#3 DanaKriv) bare abbreviation — forgiven-headline floor"),
+    ("mm", 900.0, 0.50, "Noisy", "(#3) bare unit — forgiven-headline floor escapes the <4-chars gate"),
+    ("cm", 900.0, 0.50, "Noisy", "(#3) bare unit — forgiven-headline floor escapes the <4-chars gate"),
+    ("Tb.", 900.0, 0.50, "Noisy", "(#3) bare abbreviation — forgiven-headline floor"),
     (
         "č.neg.",
         900.0,
         0.50,
         "Clear",
-        "(#3 DanaKriv) bare abbreviation — already escapes via the literal METADATA_MARKERS "
+        "(#3) bare abbreviation — already escapes via the literal METADATA_MARKERS "
         "entry and its high valid_word_ratio lands it Clear, not just Noisy",
     ),
-    ("č, neg.", 900.0, 0.50, "Noisy", "(#3 DanaKriv) spaced/comma abbreviation variant — forgiven-headline floor"),
+    ("č, neg.", 900.0, 0.50, "Noisy", "(#3) spaced/comma abbreviation variant — forgiven-headline floor"),
 ]
 
 # ── ALLCAPS_HEADLINE: single all-caps vowel-bearing word, 2026-07-02. ─────
 ALLCAPS_HEADLINE = [
-    ("LITERATURA", None, None, "Process", "(#3 DanaKriv) all-caps headline word — scored, not hard-routed Non-text"),
+    ("LITERATURA", None, None, "Process", "(#3) all-caps headline word — scored, not hard-routed Non-text"),
     (
         "ARCHEOLOGIE",
         None,
         None,
         "Process",
-        "(#3 DanaKriv) all-caps headline word — scored, not hard-routed Non-text",
+        "(#3) all-caps headline word — scored, not hard-routed Non-text",
     ),
 ]
 

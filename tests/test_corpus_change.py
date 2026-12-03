@@ -93,7 +93,7 @@ def test_group_key_is_casefolded_and_punctuation_free():
     assert cc.group_key("ARCHAIA Brno o.p.s.") == cc.group_key("Archaia Brno, o.p.s.") == "archaiabrnoops"
     assert cc.group_key("[ ] (Liter.)") == "liter"
     assert cc.group_key("•  —") == "•  —"  # nothing left: the raw text is the key
-    assert cc.decade("CTX201703691") == "2010"
+    assert cc.decade("CTX201700001") == "2010"
     assert cc.decade("P027_00002_034") == "?"
 
 
@@ -808,11 +808,11 @@ def test_recat_expect_missing_is_not_attempted_and_not_a_failure(corpus):
 
 def test_diff_skip_and_summary_only(trees):
     for side in ("base", "arm"):
-        (trees[side] / "arub" / "CTX198503026.csv").write_text("categ,file,text\nClear,x,y\n", encoding="utf-8")
+        (trees[side] / "arub" / "CTX198500001.csv").write_text("categ,file,text\nClear,x,y\n", encoding="utf-8")
     assert _diff(trees) == 2
-    assert _diff(trees, "--skip", "CTX198503026.csv", "--summary-only", "--verify") == 0
+    assert _diff(trees, "--skip", "CTX198500001.csv", "--summary-only", "--verify") == 0
     summary = json.loads((trees["out"] / "d_summary.json").read_text(encoding="utf-8"))
-    assert summary["skipped"] == ["CTX198503026.csv"] and summary["changes_written"] is False
+    assert summary["skipped"] == ["CTX198500001.csv"] and summary["changes_written"] is False
     assert summary["overall"]["changed_lines"] == 3 and summary["verify"]["agree"] is True
     assert _read_csv(trees["out"] / "d_changes.csv") == []
 

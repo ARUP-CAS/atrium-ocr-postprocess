@@ -409,21 +409,9 @@ def _parse_args(argv=None) -> argparse.Namespace:
 def main(argv=None):
     # (#31 Phase 5) --input-csv: run_pipeline passes its --input-csv here too.
     input_csv = _parse_args(argv).input_csv or INPUT_CSV
-    if not Path(input_csv).exists():
-        print(f"Error: {input_csv} not found.")
-        sys.exit(1)
 
-    df = document_hook.read_page_index(input_csv)  # (#31 Phase 5) `0001` stays `0001`
-    print(f"Loaded {len(df)} pages to extract.")
-
-    tasks = []
-    for _, row in df.iterrows():
-        # Ensure your CSV has these columns
-        tasks.append((row["file"], row["page"], row["path"], OUTPUT_TEXT_DIR))
-
-    use_cuda = torch.cuda.is_available()
-    print(f"Device: {'CUDA' if use_cuda else 'CPU'}")
-
+    # The logger first: a page list that is missing or empty, or a model that does not load, fails
+    # the stage's paradata too (D13).
     _logger = ParadataLogger(
         program="ocr-postprocess",
         config={
@@ -432,20 +420,40 @@ def main(argv=None):
             "lr_model": name_only(str(LR_MODEL), local_only=True),
             "n_workers": MAX_WORKERS,
         },
-        paradata_dir="paradata",
+        paradata_dir=document_hook.stage_paradata_dir(),
         output_types=["txt"],
         config_dir=str(Path(__file__).resolve().parent / "setup"),
     )
     _logger.log_component("layoutlmv3")  # CC BY-NC-SA 4.0 attaches to LR outputs
     # The reading order shaped the text: a parameter, under the service's key and value (/process).
     _logger.set_parameter("reading_order", "layoutreader")
-    _total_inputs = len(tasks)
-
-    _doc_cfg = configparser.ConfigParser()
-    _doc_cfg.read(CONFIG_PATH, encoding="utf-8")
-    _document_json_dir = document_hook.resolve_document_json_dir(_doc_cfg.get("DOCUMENT", "JSON_DIR", fallback=""))
+    _total_inputs = 0
 
     try:
+        if not Path(input_csv).exists():
+            print(f"Error: {input_csv} not found.")
+            _logger.fail(f"the page statistics CSV {os.path.basename(input_csv)} was not found")
+            return 1
+
+        df = document_hook.read_page_index(input_csv)  # (#31 Phase 5) `0001` stays `0001`
+        print(f"Loaded {len(df)} pages to extract.")
+
+        tasks = []
+        for _, row in df.iterrows():
+            # Ensure your CSV has these columns
+            tasks.append((row["file"], row["page"], row["path"], OUTPUT_TEXT_DIR))
+        if not tasks:
+            # Before the model is loaded; the success rate below divided by zero here.
+            return document_hook.no_pages_to_extract(_logger, input_csv)
+        _total_inputs = len(tasks)
+
+        use_cuda = torch.cuda.is_available()
+        print(f"Device: {'CUDA' if use_cuda else 'CPU'}")
+
+        _doc_cfg = configparser.ConfigParser()
+        _doc_cfg.read(CONFIG_PATH, encoding="utf-8")
+        _document_json_dir = document_hook.resolve_document_json_dir(_doc_cfg.get("DOCUMENT", "JSON_DIR", fallback=""))
+
         if use_cuda:
             # CUDA: Sequential execution
             print("CUDA detected: Running sequentially.")
@@ -463,8 +471,8 @@ def main(argv=None):
                     )
                 )
 
-        success_count = sum(results)
-        print(f"Extraction complete. Success rate: {success_count / len(results):.2%}")
+        if results:
+            print(f"Extraction complete. Success rate: {sum(results) / len(results):.2%}")
         skips = document_hook.StageSkips(_logger)  # D13: a failed page fails the stage
         failed_docs = set()
         for t, r in zip(tasks, results, strict=True):
@@ -497,6 +505,9 @@ def main(argv=None):
             )
         status = skips.exit_status(_total_inputs)
 
+    except BaseException as exc:  # a crash fails the stage's paradata too (D13)
+        document_hook.stage_crashed(_logger, exc)
+        raise
     finally:
         _logger.finalize(_total_inputs)
     return status

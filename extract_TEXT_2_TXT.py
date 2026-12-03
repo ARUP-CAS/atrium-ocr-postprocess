@@ -163,34 +163,6 @@ def main(argv: Optional[list] = None) -> int:
             )
             return 2
 
-    try:
-        df = document_hook.read_page_index(input_csv)  # imports pandas lazily
-    except FileNotFoundError:
-        print(f"CRITICAL ERROR: Could not find input file {input_csv}", file=sys.stderr)
-        return 1
-    except Exception as exc:  # a damaged or unreadable CSV (pandas ParserError, EmptyDataError, …)
-        print(f"CRITICAL ERROR: cannot read {input_csv}: {type(exc).__name__}: {exc}", file=sys.stderr)
-        return 1
-    missing = {"file", "page", "path"} - set(df.columns)
-    if missing:
-        print(f"CRITICAL ERROR: {input_csv} lacks column(s) {', '.join(sorted(missing))}", file=sys.stderr)
-        return 1
-    df = df.dropna(subset=["file", "page", "path"])
-    print(f"Loaded {len(df)} pages to extract.")
-    if df.empty:
-        print("No pages to extract.")
-        return 0
-
-    tasks = []
-    bad_rows = []
-    for _, row in df.iterrows():
-        try:
-            page = int(row["page"])
-        except (TypeError, ValueError):
-            bad_rows.append((str(row["file"]), f"{row['file']}: page {row['page']!r}"))
-            continue
-        tasks.append((str(row["file"]), page, str(row["path"])))
-
     labels = _LabelIndex()
     _logger = ParadataLogger(
         program=document_hook.PROGRAM_NAME,
@@ -200,7 +172,7 @@ def main(argv: Optional[list] = None) -> int:
             "max_line_chars": options.max_line_chars,
             "keep_blank_lines": options.keep_blank_lines,
         },
-        paradata_dir="paradata",
+        paradata_dir=document_hook.stage_paradata_dir(),
         output_types=["txt", "csv"],
         config_dir=str(Path(__file__).resolve().parent / "setup"),
     )
@@ -213,10 +185,50 @@ def main(argv: Optional[list] = None) -> int:
     table_rows: Dict[str, List[Dict[str, object]]] = {}
     read: List[object] = [input_csv]
     written: List[object] = []
+    tasks: List[Tuple[str, int, str]] = []
+    bad_rows: List[Tuple[str, str, str]] = []
+    csv_name = os.path.basename(str(input_csv))
+    # The page list is read inside the try, so a missing, unreadable or empty one fails the paradata
+    # too (D13).
     try:
-        for file_id, bad in bad_rows:
-            skips.skip(bad, "text-lines extraction failed: page number is not an integer")
-            failed_docs.add(file_id)
+        try:
+            df = document_hook.read_page_index(input_csv)  # imports pandas lazily
+        except FileNotFoundError:
+            print(f"CRITICAL ERROR: Could not find input file {input_csv}", file=sys.stderr)
+            _logger.fail(f"the page statistics CSV {csv_name} was not found")
+            return 1
+        except Exception as exc:  # a damaged or unreadable CSV (pandas ParserError, EmptyDataError, …)
+            print(f"CRITICAL ERROR: cannot read {input_csv}: {type(exc).__name__}: {exc}", file=sys.stderr)
+            _logger.fail(f"cannot read {csv_name}: {type(exc).__name__}: {exc}")
+            return 1
+        missing = {"file", "page", "path"} - set(df.columns)
+        if missing:
+            print(f"CRITICAL ERROR: {input_csv} lacks column(s) {', '.join(sorted(missing))}", file=sys.stderr)
+            _logger.fail(f"{csv_name} lacks column(s) {', '.join(sorted(missing))}")
+            return 1
+        print(f"Loaded {len(df)} pages to extract.")
+        if df.empty:
+            return document_hook.no_pages_to_extract(_logger, input_csv)
+
+        for number, (_, row) in enumerate(df.iterrows(), 2):  # line 1 is the header
+            blank = [column for column, empty in row[["file", "page", "path"]].isna().items() if empty]
+            file_id = "" if "file" in blank else str(row["file"])
+            if blank:
+                # A row without its file, page or path is a page that cannot be read: it fails, as
+                # the others do (D13). It used to be dropped without a word.
+                bad_rows.append((file_id, f"{csv_name} line {number}", f"no {', '.join(blank)} in the row"))
+                continue
+            try:
+                page = int(row["page"])
+            except (TypeError, ValueError):
+                bad_rows.append((file_id, f"{row['file']}: page {row['page']!r}", "page number is not an integer"))
+                continue
+            tasks.append((file_id, page, str(row["path"])))
+
+        for file_id, bad, reason in bad_rows:
+            skips.skip(bad, f"text-lines extraction failed: {reason}")
+            if file_id:
+                failed_docs.add(file_id)
         for file_id, page, path in tasks:
             out_path = Path(output_dir) / file_id / f"{file_id}-{page}.txt"
             try:
@@ -284,6 +296,9 @@ def main(argv: Optional[list] = None) -> int:
         total = len(tasks) + len(bad_rows)
         print(f"Extraction complete. Success rate: {ok / total:.2%}" if total else "Nothing extracted.")
         status = skips.exit_status(total)
+    except BaseException as exc:  # a crash fails the stage's paradata too (D13)
+        document_hook.stage_crashed(_logger, exc)
+        raise
     finally:
         _logger.finalize(input_total=len(tasks) + len(bad_rows), processed_total=ok)
     return status

@@ -568,7 +568,7 @@ def main(argv=None):
         program="ocr-postprocess",
         # Settings only (atrium-project#84 decision 1): the files read and written are entries below.
         config={"script": "page_split"},
-        paradata_dir="paradata",
+        paradata_dir=document_hook.stage_paradata_dir(),
         output_types=_formats_present,
         config_dir=os.path.join(os.path.dirname(os.path.abspath(__file__)), "setup"),
     )
@@ -635,6 +635,9 @@ def main(argv=None):
                 _skips.skip(str(filename), str(e))
                 _drop_stale_pages(args.output_dir, filename, page_suffix)
         status = _skips.exit_status(_total_inputs)
+    except BaseException as exc:  # a crash fails the stage's paradata too (D13)
+        document_hook.stage_crashed(_logger, exc)
+        raise
     finally:
         _logger.finalize(input_total=_total_inputs, processed_total=_docs_ok)
     return status

@@ -2424,3 +2424,31 @@ Documentation only; no code, test or configuration change.
   `source.origin` (the batch's first stage writes it before any block) against the full schema; as a seed it
   failed, and every later stage downgraded its own output gate to a warning. Found replaying the line-quality
   wrapper's test; `tests/test_document_hook.py` pins it. Suite 2461 passed, 14 skipped, 2 xfailed, 80.77 %.
+
+## 2026-12-03 — atrium-project#84, #16: a stage that stops says so; invented calibration text (`v2-beta-d13`)
+
+* **The open items of round 5,** decided with the user on 12-02: only the extractors fail on an empty page list; the
+  other stages keep exiting 0 when they have nothing to do.
+* **A crashed stage:** each of the 12 stages ends its `try` with `except BaseException` →
+  `document_hook.stage_crashed` (a `SystemExit` 0/None is a clean exit) before the `finally` finalizes. Work done
+  before the logger existed moved inside the `try`: the folder listing (stats), the page list (extractors,
+  classifier), GLM and LayoutReader loading, the classifier's model cache and GPU worker.
+* **`PARADATA_DIR`:** the stages hard-coded `paradata/` while `run_pipeline._run_stage` watched `--paradata-dir`, so
+  the pipeline merged none of them. `_run_stage` passes its folder as `PARADATA_DIR`;
+  `document_hook.stage_paradata_dir()` reads it. Declared in `tests/env_contract_data.py` (batch only).
+* **The run summary:** `merge_run_paradata` (canonical) derives the status from the stages' paradata, so an aborted
+  run whose failing stage wrote none said `completed`. `run_pipeline` rewrites it `failed` with the reason in `error`.
+* **Empty input:** `document_hook.no_pages_to_extract` fails the ALTO, JSON, TEXT, GLM and LayoutReader extractors
+  (exit 1); GLM checks before loading the model; LayoutReader no longer divides by zero. The TEXT extractor skips a
+  row without its file, page or path as a failed file (`stats.csv line N`) instead of `dropna`.
+* **Invented calibration text:** the prose, stamp and caption rows of `tests/calibration_fixtures.py` replaced
+  (25 phrases), each checked through `_rescore_row` at the swept bounds of the 7 constants with
+  its route flags; the OCR garbage rows stay (`oueussd` keeps its strict xfail). The same phrases replaced in the
+  tests, `docs/reference/categorization_rules.md`, `tools/gold/GOLD_CLEAR.csv` (regenerated, `--check` clean) and
+  `tests/fixtures/quality_model_lines.csv`. `data_samples/test_alto_stats.csv` keeps the three sample documents;
+  CTX200205348, A1739 and A679/2015 became synthetic ids. Left: the gold sidecars and `GOLD.md` (David's list), the
+  `corpus_change.py` docstring id, `docs/issue30`, and `test_gold_objective`'s key into the real sidecar.
+* **Tests:** `tests/test_stage_failures.py`, plus cases in `test_extract_text.py`, `test_extract_llm_alto.py` and
+  `test_alto_text_preservation.py`; the 20 new tests fail on v2.0.1-beta.
+* **Docs:** `usage.md` (Failures, Output, unreadable files), `reference/paradata.md`; the CONTRIBUTING row.
+* **Not pushed.**

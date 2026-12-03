@@ -173,7 +173,7 @@ def test_reads_a_doc_line_categ_csv_and_writes_candidates(tmp_path):
         writer.writerow(["categ", "text", "word_count"])
         writer.writerow(["Trash", "oueussd", "1"])
         writer.writerow(["Clear", "malakofauna", "1"])
-        writer.writerow(["Clear", "v klášteře Strahovském.", "3"])
+        writer.writerow(["Clear", "na okraji vesnice.", "3"])
         writer.writerow(["Trash", "", "0"])
 
     out = tmp_path / "candidates.csv"
