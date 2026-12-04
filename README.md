@@ -60,7 +60,7 @@ The same as a service, from the published image. Start it in the background, wai
 and stop it:
 
 ```bash
-docker run -d --name atrium-ocr-postprocess -p 8000:8000 ghcr.io/ufal/atrium-ocr-postprocess-api:<version>   # 2.0.0-beta or later, without its v
+docker run -d --name atrium-ocr-postprocess -p 8000:8000 ghcr.io/ufal/atrium-ocr-postprocess-api:<version>   # 2.0.2-beta or later, without its v
 until curl -fsS localhost:8000/ready >/dev/null; do sleep 5; done
 curl --fail-with-body -sS -X POST localhost:8000/build_record --create-dirs -o out/record.json \
      -F "docproc=@tests/fixtures/docproc/scan.atr.docproc.json" -F doc_id=CTX000000001
@@ -81,6 +81,7 @@ Expected result (abridged): `out/CTX000000001.document.json` from the command li
 ```
 
 Three pages, one of them empty, and six lines, all `Clear`; the scores can differ in the last digits on a GPU.
+Before 2.0.2-beta a line's `lang` was fastText's label (`ces_Latn`).
 The service downloads Qwen2.5-0.5B and LayoutReader on its first start ([Models and
 caches](service/README.md#models-and-caches)); without access to Hugging Face it stops at startup. Releases
 before 2.0.0-beta have no `/build_record` and are described by the README at their tag.

@@ -2472,3 +2472,16 @@ Documentation only; no code, test or configuration change.
 * **Tests:** `tests/test_lang_codes.py`; cases in `test_limits.py`, `test_extract_text.py`,
   `test_text_stats_create.py`, `test_build_record.py`; record assertions now expect `cs`. The fast suite passes.
 * **Not pushed.**
+
+## 2026-12-04 — v2.0.2-beta prepared
+
+* **Asked (the user, 12-04):** release notes for the tools ready to tag, and the version bump.
+* **Merged before it:** #25 and #27 (the `v2-beta-d13` round and the audit round).
+* **Changed:** `CITATION.cff` (`2.0.2-beta`, 2026-12-04), `setup/para_config.txt`, `service/openapi.json`
+  re-exported (the version only). The CONTRIBUTING `v2.0.2-beta` row: the audit round's text had gone into the
+  Status column; it now follows the d13 text in Highlights, and Status is empty, as for a released row.
+* **Docs:** the README's quick start says 2.0.2-beta or later (its example shows `"lang": "cs"`) and what an older
+  release gave; `data_samples/README.md` adds the change to what a newer run differs in. The committed records,
+  made with v2.0.0-beta, keep fastText's labels: they are not made again here (no models).
+* **Checks:** `check_version.py --tag v2.0.2-beta --require-tag` passes; the fast suite passes.
+* **Not pushed.**

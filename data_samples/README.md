@@ -58,7 +58,8 @@ Records and paradata made with v2.0.0-beta (paradata 3.0, `tool_version` in each
 
 A run of v2.0.1-beta or later differs from them in two ways: `content.text` has a blank line between blocks and
 between pages, and a paradata file is named `<run_id>-<8 hex>_<program>.json` (the run summary
-`<run_id>-<8 hex>_ocr-postprocess_pipeline-run.json`).
+`<run_id>-<8 hex>_ocr-postprocess_pipeline-run.json`). From v2.0.2-beta a line's `lang` is ISO 639-1 (`cs`, not
+`ces_Latn`) and is left out for a language without a two-letter code.
 
 Directory roles mirror the batch pipeline: ALTO/ (source) -> PAGE_ALTO/ (page splits) -> PAGE_TXT* (text
 extraction) -> DOC_LINE_CATEG*, DOC_LINE_STATS* (classification + aggregation). The *_gpt variants correspond to the distilgpt2
