@@ -88,14 +88,19 @@ def test_fallback_encodings_come_from_the_config(tmp_path, monkeypatch):
     assert seen == [("cp1252",)]
 
 
-def test_a_damaged_pages_report_does_not_stop_the_stage(tmp_path, monkeypatch):
+def test_a_damaged_pages_report_fails_the_stage(tmp_path, monkeypatch):
+    """D13: an unreadable report would count every page's illustrations as 0; the stage fails instead,
+    writes no CSV, and its paradata say `failed`. It used to warn and go on."""
+    import json
+
     root = tmp_path / "PAGE_TEXT"
     _write(root / "d" / "d-1.txt", "x\n")
     (root / "pages_report.csv").write_bytes(b"\xff\xfe\x00\x01broken")
     monkeypatch.chdir(tmp_path)
-    assert text_stats_create.main([str(root), "-o", str(tmp_path / "s.csv")]) == 0
-    with open(tmp_path / "s.csv", encoding="utf-8", newline="") as fh:
-        assert [r["illustrations"] for r in csv.DictReader(fh)] == ["0"]
+    assert text_stats_create.main([str(root), "-o", str(tmp_path / "s.csv")]) == 1
+    assert not (tmp_path / "s.csv").exists()
+    record = json.loads(next((tmp_path / "paradata").glob("*.json")).read_text(encoding="utf-8"))
+    assert record["action_status"] == "failed" and "pages_report.csv" in record["error"]
 
 
 def test_an_unreadable_subdirectory_is_skipped_and_reported(tmp_path, monkeypatch):

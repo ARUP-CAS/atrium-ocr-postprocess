@@ -10,6 +10,10 @@ under `tests/fixtures/docproc/` are:
 * `tables.atr.docproc.json`: hand-written the same way (#14): two pages, each with text blocks and a
   table without a `cellGrid`, given as HTML on page 1 (on one line) and as a pipe table on page 2,
   whose blocks are listed out of reading order;
+* `columns.atr.docproc.json`: hand-written the same way (#14 task 6): a two-column page and a running header
+  and footer on both pages, the blocks listed out of reading order (the right column first, the footer
+  before the header). It uses only what the ATR's schema already has (`readingOrder`, `header`/`footer`
+  types), none of the fields tasks 1–2 wait for (atrium-project#84 Q24);
 * `table.digital-convert.docproc.json`, `rich.digital-convert.docproc.json`,
   `garbled.digital-convert.docproc.json`: written by digital-convert from its fixture PDF and DOCX
   (the ATRIUM proposal schema: block `lines[]`, the page verdict). The garbled one has a page that
@@ -336,6 +340,38 @@ def test_content_text_puts_a_blank_line_between_blocks_and_between_pages(tmp_pat
         ("2", 4, "p2-b1"),
         ("2", 5, "p2-b2"),
     ], "the lines keep their pages and blocks; only content.text gains the separators"
+
+
+def test_a_two_column_page_reads_in_reading_order_not_in_list_or_box_order():
+    """#14 task 6: the left column, then the right one, as `readingOrder` says, though the right column is
+    listed first and both columns start at the same height. A header and a footer keep their place."""
+    page = read_docproc(_docproc("columns.atr")).pages[1]
+    assert [block.id for block in page.blocks] == ["p1-b0", "p1-b1", "p1-b2", "p1-b3", "p1-b4", "p1-b5"]
+    assert [(line.block, line.text) for line in page.lines] == [
+        ("p1-b0", "Hradiště u Nové Vsi"),
+        ("p1-b1", "Levý sloupec popisuje sondu S1."),
+        ("p1-b1", "Sonda S1 byla založena u valu."),
+        ("p1-b2", "V sondě S1 nebyly zjištěny objekty."),
+        ("p1-b3", "Pravý sloupec začíná popisem sondy S2."),
+        ("p1-b3", "Sonda S2 zachytila zahloubený objekt."),
+        ("p1-b4", "Výplň objektu obsahovala keramiku."),
+        ("p1-b5", "Výzkumná zpráva 1/2026 — strana 1"),
+    ]
+
+
+def test_running_headers_and_footers_are_lines_of_their_own_blocks(tmp_path):
+    """#14 task 6: a running header or footer is a line of its page, linked to its own block (D26), so a
+    later rule can recognise it. Whether it belongs in `content.text` is a question for the meeting, so
+    this test does not read `content.text`."""
+    record = json.loads(build_record.build(_bytes(_docproc("columns.atr")), str(tmp_path), seed=SEED).data)
+    validate_document(record)
+    rows = [(row["page"], row["line"], row["block"], row["text"]) for row in record["lines"]]
+    assert rows[0] == ("1", 1, "p1-b0", "Hradiště u Nové Vsi") and rows[7][2] == "p1-b5"
+    assert rows[8:] == [
+        ("2", 1, "p2-b0", "Hradiště u Nové Vsi"),
+        ("2", 2, "p2-b1", "Závěr: obě sondy potvrdily osídlení."),
+        ("2", 3, "p2-b2", "Výzkumná zpráva 1/2026 — strana 2"),
+    ]
 
 
 def test_a_record_without_lines_has_no_text(tmp_path):

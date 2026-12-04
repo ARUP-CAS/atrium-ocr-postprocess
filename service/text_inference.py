@@ -331,7 +331,19 @@ class TextModelManager:
         ]
         try:
             cut = sum(1 for line in long_lines if len(self.ppl_tokenizer(line)["input_ids"]) > window)
-        except Exception:  # a tokenizer that cannot say must not fail the request
+        except Exception as exc:
+            # The tokenizer cannot say whether these lines fit, so each may have been scored on its start
+            # only. Not knowing is not a pass (D13, atrium-project#84): the lines count as cut, and the
+            # note fails the request as a cut one would.
+            if long_lines:
+                notes.note(
+                    "ppl_max_tokens",
+                    "trimmed",
+                    len(long_lines),
+                    f"line(s) longer in bytes than the perplexity model's {window}-token window could not be "
+                    f"checked against it ({type(exc).__name__}: {exc}); each may have been scored on its start",
+                    value=window,
+                )
             return
         if cut:
             notes.note(

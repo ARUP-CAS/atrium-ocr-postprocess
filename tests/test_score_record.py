@@ -138,7 +138,8 @@ def test_every_line_with_text_gets_the_scoring_fields_only(classifier):
     out = body["document_json"]
     validate_document(out)
     lines = {(r["page"], r["line"]): r for r in out["lines"]}
-    assert lines[("i", 1)]["categ"] == "Clear" and lines[("i", 1)]["lang"] == "ces"
+    # The classifier's `ces` is stated as ISO 639-1 in the record (atrium-project#84, D8).
+    assert lines[("i", 1)]["categ"] == "Clear" and lines[("i", 1)]["lang"] == "cs"
     assert lines[("i", 1)]["text"] == "ok: Zpráva o výzkumu" and lines[("i", 1)]["bbox"] == [72, 64, 388, 80]
     assert lines[("i", 2)]["categ"] == "Trash" and lines[("2", 1)]["categ"] == "Trash"
     assert lines[("i", 2)]["block"] == "p1-b2" and lines[("i", 2)]["text_source"] == "text-layer"
@@ -356,7 +357,7 @@ def test_a_line_the_prefilter_settled_gets_no_language_and_no_weight_in_the_page
     lines = {r["line"]: r for r in out["lines"]}
     assert lines[2]["categ"] == "Non-text" and lines[2]["quality_score"] == 0.0
     assert "lang" not in lines[2], "'N/A' is not a language: the batch path leaves it out of the record"
-    assert lines[1]["lang"] == "ces"
+    assert lines[1]["lang"] == "cs"  # ISO 639-1 in the record (D8)
     page = out["pages"][0]
     assert page["quality_score"] == 0.9, "the 0.0 placeholder of a pre-filter answer is not evidence of low quality"
     assert page["quality_band"] == "Clear"

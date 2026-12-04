@@ -100,7 +100,7 @@ jobs:
       contents: read
       packages: write
       security-events: write
-    uses: ufal/atrium-project/.github/workflows/docker-tool.reusable.yml@8d0742d757ac89c21305bf1e401f19afff7134b3  # v1
+    uses: ufal/atrium-project/.github/workflows/docker-tool.reusable.yml@0931188b5f526e12132b51af048a150194f47ad3  # v1
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     with:
@@ -163,6 +163,8 @@ jobs:
           # build_record.py, docproc.py, docproc_merge.py: service/text_api.py builds the record
           # from docproc, a mixed document's two merged (`/build_record`, atrium-project#84);
           # build_record.py's command line loads the models through score_record.py.
+          # lang_codes.py: record_scoring.py states a line's language as ISO 639-1 with it
+          # (atrium-project#84, D8).
           mkdir -p atrium-service/LICENSES
           cp LICENSES/alto-tools-Apache-2.0.txt atrium-service/LICENSES/
           cp alto_tools.py \
@@ -182,6 +184,7 @@ jobs:
              docproc_merge.py \
              document_hook.py \
              extract_JSON_2_TXT.py \
+             lang_codes.py \
              page_split.py \
              record_scoring.py \
              score_record.py \

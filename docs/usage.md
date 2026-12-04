@@ -390,7 +390,9 @@ The three builders write the same columns. `text_stats_create.py` takes the docu
 words as `strings` and PDF image objects as `illustrations`.
 
 A page file that cannot be read (or, for text-lines, has no page number) fails the stage: its document gets
-no row at all, the other documents' rows are written, and the exit status is 1.
+no row at all, the other documents' rows are written, and the exit status is 1. A `pages_report.csv` that is there
+but cannot be read fails the whole stage, which writes no CSV: the illustrations it counts, and the page labels Step 3
+of text-lines takes from it, are not guessed.
 
 The columns are listed in [the output reference](reference/outputs.md#step-2-page-statistics).
 
@@ -610,7 +612,8 @@ Qwen2.5-0.5B models. It uses a CPU/GPU split architecture:
 * A single dedicated GPU worker holds the only Qwen2.5-0.5B instance and processes perplexity
   batches to prevent VRAM OOM errors. A batch that does run out of memory is **split in halves and retried**. A
   line that fails even on its own, or that is longer than the model's token window (it would be scored on its
-  start only), fails its document, as the service refuses it.
+  start only), fails its document, as the service refuses it. So does a line longer in bytes than the window when
+  the tokenizer cannot count its tokens.
 * Multiple CPU workers (up to `WORKERS_MAX`, default 32) read files, run the pre-filter, FastText and the
   structural signals, and submit text batches to the GPU worker via a shared queue. CPU workers poll the
   result dictionary while the GPU processes, running **language identification** concurrently.

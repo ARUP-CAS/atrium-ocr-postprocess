@@ -98,7 +98,21 @@ Every request and response field, and the error body, is typed in [`openapi.json
 
 ### Request example
 
-**Endpoint:** `/process`
+The pipeline's call is `POST /build_record`: the stored docproc in, the scored ATRIUM record out. With the scanned
+sample of this repository:
+
+```bash
+curl -X POST "http://localhost:8000/build_record" \
+  -F "docproc=@tests/fixtures/docproc/scan.atr.docproc.json" \
+  -F "doc_id=CTX000000001"
+```
+
+Its parameters, a mixed document and what it writes: [Building the record](#building-the-record-post-build_record).
+
+### Scoring an upload (`POST /process`)
+
+`/process` scores the lines of an OCR output or a text-bearing file without building the record from docproc: the
+research and batch path, outside AMČR's route.
 
 **Parameters (form data):**
 
@@ -274,7 +288,8 @@ curl -X POST "http://localhost:8000/build_record" \
   page of the original: `page_index`, `page`, `content_status`, and `canvas` when docproc gives the page a size),
   `lines[]` (from 1 per page in reading order, each with its docproc `block`, `text_source` and `bbox_precision`)
   and `content.text` (the lines of one block on consecutive lines, a blank line between blocks and between pages); the canvas carries the page's `user_unit` and an image's `pixel_ratio` when docproc gives
-  them (`userUnit`, `pixelRatio`); with `score`, every line's `categ`, `quality_score` and `lang`, each page's
+  them (`userUnit`, `pixelRatio`); with `score`, every line's `categ`, `quality_score` and `lang` (ISO 639-1; none
+  for a language without a two-letter code), each page's
   `quality_score` and `quality_band`, and `quality_summary`, as `/score_record` writes them. A page routed `empty` has
   `content_status: empty` and no score.
 * **A mixed document** ([`docproc_merge.py`](../docproc_merge.py)): a page digital-convert routed to the
@@ -317,7 +332,8 @@ curl -X POST "http://localhost:8000/score_record" \
 * **Scored:** each `lines[]` row with text, **exactly as it is**: not re-read, split or reordered, so every answer
   maps back onto its row, in batches of `PPL_BATCH_LINES`, by the same scorer as every other path. Every line with
   text is scored, whatever its text source; a line without text is not.
-* **Written into the record** (`document_hook.write_scores()`): `lines[].categ` / `quality_score` / `lang` and
+* **Written into the record** (`document_hook.write_scores()`): `lines[].categ` / `quality_score` / `lang` (the
+  label as ISO 639-1, `ces_Latn` → `cs`, or none when the language has no two-letter code; atrium-project#84) and
   `pages[].quality_score` / `quality_band`, on rows the record already has: never `text`, never `bbox`, never a new
   row, never `source`, and no page score on an empty page. The record's `quality_summary` is recomputed from the
   scored record: page totals (empty pages counted apart), the mean, median, minimum and maximum of the pages'
@@ -389,7 +405,7 @@ content refuses: nothing partial is returned. `tests/test_limits_contract.py` ch
 | `lr_chunk_size`      | `LR_CHUNK_SIZE`                         | 350     | lines   | an ALTO page is ordered window by window — `split` note                                                     |
 | `lr_min_chunk_size`  | `LR_MIN_CHUNK_SIZE`                     | 50      | lines   | out of memory below it: 422 `limit_exceeded`, the page is not left unordered                                |
 | `ppl_batch_lines`    | `PPL_BATCH_LINES`                       | 32      | lines   | lines per perplexity pass; out of memory splits it; a line that fails alone: 422 `limit_exceeded`           |
-| `ppl_max_tokens`     | — (derived from `GPT2_MODEL_NAME`)      | —       | tokens  | a line longer than N tokens: 422 `limit_exceeded` (`null` until the model loads)                            |
+| `ppl_max_tokens`     | — (derived from `GPT2_MODEL_NAME`)      | —       | tokens  | a line over N tokens, or over N bytes if the tokenizer fails: 422 `limit_exceeded` (`null` until loaded)    |
 
 Platform limits (not settings): libxml2's default limits (parsed without `huge_tree`); Starlette's multipart
 defaults.

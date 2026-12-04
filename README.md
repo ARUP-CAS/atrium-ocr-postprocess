@@ -76,7 +76,7 @@ Expected result (abridged): `out/CTX000000001.document.json` from the command li
   "doc_id": "CTX000000001",
   "pages": [{"page_index": 1, "page": "1", "content_status": "text", "quality_score": 0.8951, "quality_band": "Clear"}, …],
   "lines": [{"page": "1", "line": 1, "text": "Zpráva o archeologickém výzkumu", "text_source": "atr",
-             "categ": "Clear", "quality_score": 0.9462, "lang": "ces_Latn"}, …]
+             "categ": "Clear", "quality_score": 0.9462, "lang": "cs"}, …]
 }
 ```
 

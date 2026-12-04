@@ -2452,3 +2452,23 @@ Documentation only; no code, test or configuration change.
   `test_alto_text_preservation.py`; the 20 new tests fail on v2.0.1-beta.
 * **Docs:** `usage.md` (Failures, Output, unreadable files), `reference/paradata.md`; the CONTRIBUTING row.
 * **Not pushed.**
+
+## 2026-12-04 — atrium-project#84, #16; #14: a line's language as ISO 639-1; two more fail-fast cases; docproc first
+
+* **Asked (the user, 12-03):** close what the audit of the open issues found (atrium-project#67 as the umbrella).
+* **Changed:**
+  * `lang_codes.py` (new; 218 ISO 639-3 → ISO 639-1 codes, generated once from pycountry's table, no dependency) and
+    `record_scoring.record_lang()`: the record's `lines[].lang` is `cs`, not `ces_Latn`, and absent for a language
+    without a two-letter code (D8; the user's decision). The batch tables keep the label. Listed in
+    `.github/production-image.json` and in `release.yml`'s bundle.
+  * D13: `service/text_inference.py` fails the lines longer in bytes than the perplexity window when the tokenizer
+    cannot count them (it returned quietly); `extract_TEXT_2_TXT.py` and `text_stats_create.py` fail the stage on an
+    unreadable `pages_report.csv` (they went on without labels or with 0 illustrations).
+  * #14: `service/README.md`'s first worked request is `/build_record` on a docproc (task 8);
+    `tests/fixtures/docproc/columns.atr.docproc.json` (two columns, running headers and footers, out of order;
+    valid against the ATR's schema) with two tests (task 6, the part that does not wait for Q24).
+  * The vendored `atrium_limits.py` (the hub's new `sampled` wording); docs (README, `service/README.md`,
+    `docs/reference/outputs.md`, `docs/usage.md`); the CONTRIBUTING `v2.0.2-beta` row.
+* **Tests:** `tests/test_lang_codes.py`; cases in `test_limits.py`, `test_extract_text.py`,
+  `test_text_stats_create.py`, `test_build_record.py`; record assertions now expect `cs`. The fast suite passes.
+* **Not pushed.**

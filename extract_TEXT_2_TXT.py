@@ -98,10 +98,16 @@ def read_page_lines(path: str, fallbacks) -> List[str]:
     return lines
 
 
+class PagesReportError(RuntimeError):
+    """text_split's pages_report.csv is there but cannot be read: the stage fails (D13)."""
+
+
 def _page_labels(page_csv_dir: str) -> Dict[Tuple[str, str], str]:
     """{(file, page): original label} from text_split's pages_report.csv, if it is there.
 
-    A damaged report costs the labels (the page number is used instead), never the stage.
+    No report: the page numbers are the labels. A report that cannot be read fails the stage
+    (D13, atrium-project#84): the line tables would otherwise carry page numbers where the
+    document has labels, and the record would key its pages by them.
     """
     path = os.path.join(page_csv_dir, "pages_report.csv")
     labels: Dict[Tuple[str, str], str] = {}
@@ -112,8 +118,7 @@ def _page_labels(page_csv_dir: str) -> Dict[Tuple[str, str], str]:
             for row in csv.DictReader(fh):
                 labels[(row.get("file", ""), str(row.get("page", "")))] = row.get("page_label", "")
     except (OSError, UnicodeDecodeError, csv.Error) as exc:
-        print(f"WARNING: ignoring unreadable {path} ({exc}); page labels fall back to page numbers", file=sys.stderr)
-        return {}
+        raise PagesReportError(f"cannot read {path}: {type(exc).__name__}: {exc}") from exc
     return labels
 
 
@@ -296,6 +301,10 @@ def main(argv: Optional[list] = None) -> int:
         total = len(tasks) + len(bad_rows)
         print(f"Extraction complete. Success rate: {ok / total:.2%}" if total else "Nothing extracted.")
         status = skips.exit_status(total)
+    except PagesReportError as exc:  # the page labels cannot be read: nothing is labelled by guess (D13)
+        print(f"CRITICAL ERROR: {exc}", file=sys.stderr)
+        _logger.fail(str(exc))
+        return 1
     except BaseException as exc:  # a crash fails the stage's paradata too (D13)
         document_hook.stage_crashed(_logger, exc)
         raise

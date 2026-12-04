@@ -55,8 +55,15 @@ def file_page_from_path(path: str) -> Tuple[str, str]:
     return doc_page_from_path(path, numeric=True)
 
 
+class PagesReportError(RuntimeError):
+    """text_split's pages_report.csv is there but cannot be read: the stage fails (D13)."""
+
+
 def _page_images(folder: str) -> Dict[Tuple[str, str], int]:
-    """{(file, page): images} from text_split's pages_report.csv, when present."""
+    """{(file, page): images} from text_split's pages_report.csv, when present.
+
+    A report that cannot be read fails the stage (D13, atrium-project#84) rather than counting every
+    page's illustrations as 0."""
     path = os.path.join(folder, PAGES_REPORT)
     out: Dict[Tuple[str, str], int] = {}
     if not os.path.isfile(path):
@@ -69,8 +76,7 @@ def _page_images(folder: str) -> Dict[Tuple[str, str], int]:
                 except (KeyError, ValueError):
                     continue
     except (OSError, UnicodeDecodeError, csv.Error) as exc:
-        print(f"WARNING: ignoring unreadable {path} ({exc}); illustrations are counted as 0", file=sys.stderr)
-        return {}
+        raise PagesReportError(f"cannot read {path}: {type(exc).__name__}: {exc}") from exc
     return out
 
 
@@ -190,6 +196,10 @@ def main(argv=None) -> int:
         except OSError as exc:
             print(f"Error: cannot list {args.input_folder}: {exc}", file=sys.stderr)
             logger.fail(f"cannot list the input folder: {exc}")
+            return 1
+        except PagesReportError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            logger.fail(str(exc))
             return 1
         total = len(rows) + len(skipped)
         failed_docs = {document_of(path, args.input_folder) for path, _reason in skipped}

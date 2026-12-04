@@ -98,6 +98,17 @@ def test_page_labels_come_from_the_pages_report(workdir, monkeypatch):
     assert [r["page_label"] for r in _table(lines_dir / "s.csv")] == ["Nálezy", "Vrstvy"]
 
 
+def test_a_damaged_pages_report_fails_the_stage(workdir, monkeypatch):
+    """D13: an unreadable report would label every page by its number where the document has labels;
+    the stage fails with `action_status: failed` and writes no line table. It used to warn and go on."""
+    _out, lines_dir = _setup(workdir, monkeypatch, {("s", 1): b"x\n"})
+    (workdir / "PAGE_TEXT" / "pages_report.csv").write_bytes(b"\xff\xfe\x00\x01broken")
+    assert ext.main([]) == 1
+    assert not (lines_dir / "s.csv").exists()
+    paradata = _paradata(workdir)
+    assert paradata["action_status"] == "failed" and "pages_report.csv" in paradata["error"]
+
+
 def test_refuses_to_write_line_tables_into_the_classify_output_dir(workdir, monkeypatch):
     _setup(workdir, monkeypatch, {("d", 1): b"x\n"})
     assert ext.main(["--lines-dir", str(workdir / "CATEG")]) == 2
@@ -229,13 +240,6 @@ def test_page_labels_are_looked_up_next_to_each_documents_folder(workdir, monkey
     assert ext.main([]) == 0
     assert _table(lines_dir / "a.csv")[0]["page_label"] == "List A"
     assert _table(lines_dir / "b.csv")[0]["page_label"] == "List B"
-
-
-def test_a_damaged_pages_report_costs_only_the_labels(workdir, monkeypatch):
-    out, lines_dir = _setup(workdir, monkeypatch, {("a", 1): b"x\n"})
-    (workdir / "PAGE_TEXT" / "pages_report.csv").write_bytes(b"\xff\xfe\x00broken")
-    assert ext.main([]) == 0
-    assert _table(lines_dir / "a.csv")[0]["page_label"] == "1"
 
 
 def test_a_missing_page_fails_the_stage_whatever_the_config_says(workdir, monkeypatch):

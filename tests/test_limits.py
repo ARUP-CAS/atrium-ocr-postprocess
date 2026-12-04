@@ -243,6 +243,26 @@ def test_a_line_over_the_perplexity_window_fails_the_run(monkeypatch):
     assert (info.value.limit, info.value.effect, info.value.count) == ("ppl_max_tokens", "trimmed", 1)
 
 
+def test_a_tokenizer_that_cannot_check_a_long_line_fails_the_run(monkeypatch):
+    """D13: when the tokenizer fails, a line longer in bytes than the window may have been scored on
+    its start; not knowing is not a pass, so the run fails as for a cut line."""
+    monkeypatch.setattr("service.text_inference.calculate_perplexity_batch", lambda t, *a: [50.0] * len(t))
+    manager = _manager()
+    manager.ppl_tokenizer = MagicMock(side_effect=RuntimeError("tokenizer broke"))
+    with pytest.raises(ContentLimitError) as info:
+        manager._classify_lines(["krátký řádek", "a b c d e f g h i j k l"], LimitNotes())
+    # Both lines are over the 8-token window in bytes, so neither could be checked.
+    assert (info.value.limit, info.value.effect, info.value.count) == ("ppl_max_tokens", "trimmed", 2)
+
+
+def test_a_broken_tokenizer_does_not_fail_lines_that_fit_in_bytes(monkeypatch):
+    """A line no longer in bytes than the window fits in tokens: the tokenizer is never asked."""
+    monkeypatch.setattr("service.text_inference.calculate_perplexity_batch", lambda t, *a: [50.0] * len(t))
+    manager = _manager()
+    manager.ppl_tokenizer = MagicMock(side_effect=RuntimeError("tokenizer broke"))
+    assert len(manager._classify_lines(["krátký", "řádek"], LimitNotes())) == 2
+
+
 # ── the service ──────────────────────────────────────────────────────────────────────────
 
 fastapi = pytest.importorskip("fastapi")

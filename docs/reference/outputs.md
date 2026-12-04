@@ -4,7 +4,9 @@ The files the batch pipeline writes, column by column. How to produce them is in
 categories mean is in [How a line is categorised](../categorization_logic.md). The service returns fewer per-line
 fields, some under other names ([the mapping](#the-services-line-fields)); its JSON is typed in
 [`service/openapi.json`](../../service/openapi.json). The record that `build_record.py` and the service write follows
-the hub's [document contract](https://ufal.github.io/atrium-project/ecosystem/document-contract/).
+the hub's [document contract](https://ufal.github.io/atrium-project/ecosystem/document-contract/). These files keep
+fastText's language label (`ces_Latn`); the record states a line's `lang` as ISO 639-1 (`cs`), and leaves it out for a
+language without a two-letter code ([`lang_codes.py`](../../lang_codes.py), atrium-project#84).
 
 ## Step 2: page statistics
 

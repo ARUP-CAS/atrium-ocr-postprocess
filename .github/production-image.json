@@ -25,6 +25,7 @@
     "extract_JSON_2_TXT.py",
     "page_split.py",
     "record_scoring.py",
+    "lang_codes.py",
     "text_formats.py",
     "text_util.py",
     "tool_limits.py",

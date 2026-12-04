@@ -378,7 +378,7 @@ def test_process_accretes_real_lines_and_pages_onto_a_baseline(mock_process, tmp
     # `category` in the inference layer, `categ` in the schema — and the load-bearing
     # value passes through unchanged.
     assert [line["categ"] for line in lines] == ["Clear", "Trash"]
-    assert lines[0]["lang"] == "ces"
+    assert lines[0]["lang"] == "cs"  # ISO 639-1 in the record (atrium-project#84, D8)
     assert lines[0]["quality_score"] == 0.9
     # Attributed to the page the ALTO itself names, not to a fabricated "1".
     assert {line["page"] for line in lines} == {"7"}

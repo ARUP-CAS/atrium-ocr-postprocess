@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from document_hook import quality_band, write_scores
+from lang_codes import to_iso1
 
 #: The `lang` of a line the CPU pre-filter settled (`Empty` / `Non-text`): no language was
 #: identified for it. The batch pipeline writes the same marker in its CSV (classify_TEXT._fast_track_row)
@@ -60,10 +61,15 @@ class UnknownPages(ValueError):
 
 
 def record_lang(entry: Dict[str, Any]) -> Optional[str]:
-    """The `lang` a line contributes to the record: none for a line no language was identified for
-    (`NO_LANG`), as the batch path omits it (its CSV's "N/A" reads back as missing)."""
+    """The `lang` a line contributes to the record, as ISO 639-1 (atrium-project#84, D8).
+
+    The classifier answers fastText's label (`ces_Latn`); the record states `cs`
+    (`lang_codes.to_iso1`). None for a line no language was identified for (`NO_LANG`), as the
+    batch path omits it (its CSV's "N/A" reads back as missing), and for a language without an
+    ISO 639-1 code: the record carries no code of another standard. The batch tables keep the label.
+    """
     lang = entry.get("lang")
-    return None if lang in (None, NO_LANG) else lang
+    return None if lang in (None, NO_LANG) else to_iso1(lang)
 
 
 def scored_by_model(cleaned_lines: Iterable[Any]) -> bool:
