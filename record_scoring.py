@@ -139,12 +139,11 @@ def document_passes(entries: List[Dict[str, Any]], pages: List[str]) -> List[Dic
     """D18 rule 4: the batch's document passes over one record's scored lines (atrium-project#84).
 
     `entries` are the classifier's answers in record order and `pages[i]` is the page of `entries[i]`.
-    The batch pipeline (`classify_TEXT.process_document`) runs `apply_page_perplexity_blend()` and then
-    `apply_document_postprocessing()` on each document's lines: identical text to its modal category, a
-    Noisy island inside Trash, the page-context corrections and the inverted-scan sweep. This runs the
-    same two functions on the same signals (`rot_ratio` computed here, as the batch does), so a record
-    built or scored here gets the categories the batch gives. The blend stays off unless
-    `PAGE_PPL_BLEND_ENABLE`, as in the batch. Returns new entries; only `category` can change. Answers
+    The batch pipeline (`classify_TEXT.process_document`) runs `apply_document_postprocessing()` on each
+    document's lines: identical text to its modal category, a Noisy island inside Trash, the page-context
+    corrections and the inverted-scan sweep. This runs the same function on the same signals (`rot_ratio`
+    computed here, as the batch does), so a record built or scored here gets the categories the batch
+    gives. Returns new entries; only `category` can change. Answers
     without the model's signals (`PASS_SIGNALS`; a stand-in classifier in tests) pass through unchanged.
     """
     if not entries:
@@ -156,7 +155,7 @@ def document_passes(entries: List[Dict[str, Any]], pages: List[str]) -> List[Dic
         return [dict(entry) for entry in entries]
     import pandas as pd  # noqa: PLC0415  (both images carry pandas; the passes are pandas code)
 
-    from classify_TEXT import apply_document_postprocessing, apply_page_perplexity_blend  # noqa: PLC0415
+    from classify_TEXT import apply_document_postprocessing  # noqa: PLC0415
     from text_util import compute_rotatable_ratio  # noqa: PLC0415
 
     order = {page: number for number, page in enumerate(dict.fromkeys(pages), start=1)}
@@ -178,7 +177,7 @@ def document_passes(entries: List[Dict[str, Any]], pages: List[str]) -> List[Dic
             for index, (entry, page) in enumerate(zip(entries, pages, strict=True))
         ]
     )
-    frame = apply_document_postprocessing(apply_page_perplexity_blend(frame))
+    frame = apply_document_postprocessing(frame)
     out = [dict(entry) for entry in entries]
     for index, categ in zip(frame["entry"], frame["categ"], strict=True):
         out[int(index)]["category"] = categ

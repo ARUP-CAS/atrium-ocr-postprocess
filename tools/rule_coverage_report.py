@@ -183,8 +183,6 @@ RULES: list[str] = sorted(
         "rule_garbage_density",
         "rule_trailing_fill_rescue",
         "rule_short_garbage",
-        "rule_short_garbage_witness",
-        "rule_short_garbage_witness_floor",
         "rule_domain_notation",
         "rule_domain_notation_categ",
         "rule_short_line",
@@ -207,8 +205,8 @@ RULES: list[str] = sorted(
 # RULES on a "penalty_" prefix. Both were dead code and one was a lie: the
 # penalties were renamed to rule_* long ago, so _PENALTY_RULES had been the
 # empty list ever since, and _DETERMINE_RULES was just RULES again under another
-# name. The same stale prefix survived in the two ablation drivers, where it did
-# real damage -- see the comment above run_ablation_study.RULES_TO_ABLATE.
+# name. The same stale prefix survived in the two ablation drivers (now on the
+# `research` branch), where it did real damage.
 
 # Columns widths for terminal output
 _W_NAME = 34
@@ -227,8 +225,8 @@ _W_CLASS = 17
 def _load_dataframe(raw_path: str, gold_args=None) -> tuple[pd.DataFrame, Path]:
     """Load a single CSV or a directory of CSVs into one DataFrame.
 
-    ``gold_args`` carries the gold flags (an argparse namespace, or None). This is step 1 of ``run_optim_pipeline.sh``
-    and it was the one loader in the repository with no sidecar join, so a gold
+    ``gold_args`` carries the gold flags (an argparse namespace, or None). This was the first step of the
+    research optimisation pipeline, and it was the one loader in the repository with no sidecar join, so a gold
     run would have reported coverage over an unannotated frame while every later
     stage scored against gold.
     """
@@ -293,7 +291,7 @@ def _loo_metrics(
     so the baseline sits at ``flip_rate == 0`` by construction: these say how
     much a rule changes *what the pipeline currently outputs*, never whether the
     output is right. This file is what classifies rules DEAD / REDUNDANT-HERE /
-    LOAD-BEARING and what ``RULE_COVERAGE.md`` cites as the retirement criterion,
+    LOAD-BEARING and what retirement decisions are gated on,
     and it was the only one of the five ``evaluate_dataframe`` callers that never
     passed ``gold_category_column`` — while accepting ``--gold-sidecar`` and
     printing a reassuring "N labels matched" on the way past.
@@ -311,7 +309,7 @@ def _loo_metrics(
                           influence. POSITIVE means the corpus would agree with the
                           annotator better without it.
     gold_n              — annotated rows actually scored (the sidecar join is
-                          partial by design; see tools/gold/GOLD.md).
+                          partial by design).
 
     ``split_cascade`` adds a third pass with document post-processing disabled, to
     separate a rule's own per-line effect from the page-level cascade it triggers.
@@ -587,8 +585,8 @@ def run_coverage(
     # imported at start-up. Two runs with different `--config` files produced
     # byte-identical reports, and an INVALID config (one that makes
     # recategorize_from_csv raise) produced a clean table. Since this report is
-    # what classifies rules DEAD / LOAD-BEARING and gates retirement decisions
-    # in RULE_COVERAGE.md, it has to measure the configuration it was handed.
+    # what classifies rules DEAD / LOAD-BEARING and gates retirement decisions,
+    # it has to measure the configuration it was handed.
     constants = coerce_constants(read_config_constants(resolved_config))
     validate_constants(constants)
 
@@ -821,7 +819,7 @@ def _print_summary(results: dict[str, dict]) -> None:
         print(
             "\n  These cannot fire on any corpus while their flag is false, so a zero here\n"
             "     carries no information about the rule's population. To measure one, re-run\n"
-            "     with the flag on. See tools/RULE_COVERAGE.md for why this is separate from DEAD."
+            "     with the flag on. That is why INERT is separate from DEAD."
         )
 
     if dead:
@@ -830,8 +828,7 @@ def _print_summary(results: dict[str, dict]) -> None:
             print(f"  - {r}")
         print(
             "\n  ⚠  A rule dead on the smoke fixture may still fire on unseen documents.\n"
-            "     Run on the full corpus on the cluster before deleting. See\n"
-            "     tools/RULE_COVERAGE.md for the retirement criterion."
+            "     Run on the full corpus on the cluster before deleting."
         )
     else:
         print("\nAll rules fired at least once — no dead code detected on this dataset.")
@@ -928,8 +925,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     except (FileNotFoundError, ValueError) as exc:
         # ValueError is the gold-sidecar join refusing a zero-match or a
-        # malformed sidecar. An operator running this as stage 1 of
-        # run_optim_pipeline.sh needs the reason, not a traceback.
+        # malformed sidecar. An operator running this as a pipeline stage
+        # needs the reason, not a traceback.
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

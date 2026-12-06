@@ -50,7 +50,6 @@ import text_util as _tu  # noqa: E402
 from classify_TEXT import (  # noqa: E402
     CSV_HEADER,
     apply_document_postprocessing,
-    apply_page_perplexity_blend,
     row_from_signals,
     score_line,
 )
@@ -250,10 +249,6 @@ def _recategorize_one_document(
     if new.empty:
         return new
     new = _coerce_locators(new)
-    # Page-relative perplexity blend runs before smoothing, in both paths, so
-    # the offline re-scorer stays byte-identical to production. No-op with
-    # PAGE_PPL_BLEND_ENABLE off.
-    new = apply_page_perplexity_blend(new, known_lang_bases=known_bases, expected_langs=expected_langs)
     if not apply_postprocessing:
         return new
     # The real, byte-identical document smoothing (dedup / surrounded-trash /
@@ -389,10 +384,6 @@ _THRESHOLD_NAMES = (
     "PPL_INVERTED_MIN",
     "PERPLEXITY_THRESHOLD_MAX",
     "SHORT_PPL_CAP",
-    # PAGE_PPL_BLEND_WEIGHT / PAGE_PPL_LONG_MIN_WC / PAGE_PPL_MIN_LONG_LINES were
-    # here. They are inert: apply_page_perplexity_blend() returns early while
-    # PAGE_PPL_BLEND_ENABLE is false, which it is. See _DELIBERATELY_NOT_TUNABLE
-    # in tests/test_recategorize_parity.py for the reason and the way back.
     # (#3) hard-sweep / extreme- and absolute-perplexity trash routes
     "HARD_SWEEP_LANG_MAX",
     "HARD_SWEEP_PPL_MIN",
@@ -435,8 +426,6 @@ INT_CONSTANTS = frozenset(
     {
         "GHOST_HITS_INVERTED_MIN",
         "INVERTED_RUN_MIN",
-        "PAGE_PPL_LONG_MIN_WC",
-        "PAGE_PPL_MIN_LONG_LINES",
     }
 )
 
@@ -587,10 +576,10 @@ def load_csvs(input_dir: Path, recursive: bool = False) -> pd.DataFrame:
     values that ``rescore_csv`` does (consistent dtype/NA handling).
 
     A CSV lacking ``text`` OR ``categ`` is skipped with a printed note rather than
-    concatenated. That is the gold-sidecar footgun, which ``tools/gold/GOLD.md``
-    could only warn about: ``ab_constant_eval``, ``run_ablation_study`` and
-    ``greedy_backward_elimination`` all load recursively, so pointing one of them
-    at ``tools/gold/`` swept ``sidecars/issue30_gold_2067.csv`` in as if its 2,067
+    concatenated. That is the gold-sidecar footgun, which the gold set's notes
+    could only warn about: the parameter sweep's tools (on the ``research``
+    branch) all load recursively, so pointing one of them at the gold folder
+    swept ``sidecars/issue30_gold_2067.csv`` in as if its 2,067
     key-only rows were corpus lines. Nothing failed -- the run reported 2,082
     lines instead of 15 and printed a complete, entirely meaningless table. A
     frame the re-scorer cannot score is not a frame worth concatenating.
@@ -598,8 +587,8 @@ def load_csvs(input_dir: Path, recursive: bool = False) -> pd.DataFrame:
     BOTH columns, and the second one is the one that matters. This guard first
     required only ``text``, which catches a key-only sidecar and misses the other
     shape that lands in this directory: an annotation queue from
-    ``short_garbage_witness_report.py --out``, which HAS ``text`` and no
-    ``categ``. One such file in ``tools/gold/`` added 20k unscoreable rows to the
+    the short-garbage witness report (``--out``), which HAS ``text`` and no
+    ``categ``. One such file in the gold folder added 20k unscoreable rows to the
     frame and took ``flip_rate`` from 0 to 0.999 -- a parity alarm that was
     entirely an artefact of the loader.
 
@@ -896,7 +885,7 @@ def annotated_mask(df: pd.DataFrame, gold_column: str) -> pd.Series:
         raise KeyError(
             f"gold column {gold_column!r} is not in the frame; "
             f"available columns: {sorted(df.columns)}. Refusing to fall back to the "
-            "stored categories -- see tools/gold/GOLD.md for the expected schema."
+            "stored categories. The sidecar's columns are file, page_num, line_num and gold_categ."
         )
     return df[gold_column].fillna("").astype(str).str.strip() != ""
 
@@ -935,16 +924,15 @@ def evaluate_dataframe(
     scored rows, in frame order -- to the returned metrics, and to
     ``baseline_vs_gold`` when that is present. Two arms evaluated on the same frame
     get masks over the same rows in the same order, which is what makes a PAIRED
-    test possible; see ``ab_constant_eval.mcnemar_exact``. It also adds
+    test possible (McNemar's exact test). It also adds
     ``predicted_labels`` -- the arm's own category for each of those rows -- because
     a correctness mask cannot say where a line that is wrong in both arms went
     (issue #3 stage 14d: a gold-``Clear`` line moved ``Noisy`` -> ``Trash`` while
     wrong either way, which raised ``Clear``-loss and appears in no mask).
 
     OPT-IN, and default off, for one blunt reason: the mask is a numpy array and
-    ``const_importance_sweep.save_json`` serialises this whole dict with a plain
-    ``json.dumps``. Adding it unconditionally would break every sweep that writes
-    baseline_metrics.json. Callers that want it are the ones that pop it.
+    a caller that serialises this whole dict with a plain ``json.dumps`` (the
+    research sweeps do) would break. Callers that want it are the ones that pop it.
     """
     stored = _stored_labels(df, original_category_column)
 
@@ -1233,8 +1221,7 @@ GOLD_SIDECAR_HELP = (
     "Path to a key-indexed gold sidecar CSV (file,page_num,line_num,gold_categ"
     "[,gold_source]) to join onto the loaded rows before scoring. Use it when the "
     "annotation arrives separately from the DOC_LINE_CATEG batch it labels, as the "
-    "issue-#30 sets did -- see tools/gold/sidecars/issue30_gold_2067.csv. Supplies the "
-    "column; --gold-column still selects it. See tools/gold/GOLD.md."
+    "issue-#30 sets did. Supplies the column; --gold-column still selects it."
 )
 
 GOLD_SIDECAR_KEYS = ("file", "page_num", "line_num")
@@ -1528,8 +1515,7 @@ def build_parser() -> argparse.ArgumentParser:
             "roughly a quarter of the short-line population lands. It exists so a PRE-cascade corpus "
             "can be written and read: a delivered DOC_LINE_CATEG carries post-cascade labels, so any "
             "group-level reading of the dedup made against it sees only what the vote left behind. "
-            "`ab_constant_eval.py` has had this flag since stage 5f; this is the same switch on the "
-            "re-scorer, so the frame itself can be produced and not just scored."
+            "The frame itself can be produced here, not just scored."
         ),
     )
     ap.add_argument(

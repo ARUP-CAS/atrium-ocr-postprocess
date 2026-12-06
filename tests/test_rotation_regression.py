@@ -23,7 +23,6 @@ from tests.calibration_fixtures import (  # noqa: E402
     TRASH_INVERTED,
 )
 from text_util import override_constants, pre_filter_line  # noqa: E402
-from tools.const_importance_sweep import SEARCH_SPACE  # noqa: E402
 
 _EXPECTED, _KNOWN = _load_lang_config(str(_ROOT / "setup" / "config.txt"))
 
@@ -80,15 +79,19 @@ def test_inverted_trash_stays_trash_at_default(text, ppl, lang_score, expected, 
     assert categ == "Trash", f"Failed to catch inverted trash at default config: {note}"
 
 
-_SWEPT_PARAMS = [
-    "ROT_RATIO_INVERTED_MIN",
-    "WEIRD_RATIO_INVERTED_MIN",
-    "PPL_INVERTED_MIN",
-    "SUSPICIOUS_ROT_RATIO",
-    "CATEG_GARBAGE_DENSITY_HIGH",
-    "SUSPICIOUS_WQX_RATIO",
-    "INVERTED_WEIRD_PENALTY",
-]
+#: The garbage and rotation constants the guards below sweep, each with the bounds of the range
+#: it may be tuned in. They were the search space of the parameter sweep, which is on the
+#: `research` branch since 2.1.0-beta; the bounds stay here as the claim this module checks.
+SEARCH_SPACE: dict[str, dict[str, float]] = {
+    "ROT_RATIO_INVERTED_MIN": {"low": 0.35, "high": 0.80},
+    "WEIRD_RATIO_INVERTED_MIN": {"low": 0.15, "high": 0.60},
+    "PPL_INVERTED_MIN": {"low": 50.0, "high": 500.0},
+    "SUSPICIOUS_ROT_RATIO": {"low": 0.45, "high": 0.85},
+    "CATEG_GARBAGE_DENSITY_HIGH": {"low": 0.15, "high": 0.60},
+    "SUSPICIOUS_WQX_RATIO": {"low": 0.05, "high": 0.40},
+    "INVERTED_WEIRD_PENALTY": {"low": 0.20, "high": 0.70},
+}
+_SWEPT_PARAMS = list(SEARCH_SPACE)
 
 
 @pytest.mark.parametrize("text, ppl, lang_score, expected, note", TRASH_INVERTED)
@@ -103,9 +106,8 @@ def test_inverted_trash_stays_trash_swept_bounds(text, ppl, lang_score, expected
     mode issue #30 is about, where the largest Trash producer in the corpus was
     re-examined and nothing in the suite could say what it still convicted.
 
-    Note this is a deliberate TIGHTENING: widening a bound in
-    const_importance_sweep.SEARCH_SPACE will now fail here rather than silently
-    disarming a route. That is the intent -- the search space is a claim about
+    Note this is a deliberate TIGHTENING: widening a bound in SEARCH_SPACE
+    above will now fail here rather than silently disarming a route. That is the intent -- the search space is a claim about
     which settings are safe, and this is the half of the claim nothing checked.
 
     Parametrized over TRASH_INVERTED so that any pytest.param marks on those
@@ -123,7 +125,7 @@ def test_inverted_trash_stays_trash_swept_bounds(text, ppl, lang_score, expected
 def test_clean_czech_tuning_robustness_swept_bounds(text, ppl, lang_score, expected, note):
     """
     Tuning-robustness gate: sweep critical garbage/rotation constants across their allowed
-    const_importance_sweep search space boundaries to ensure parameter tuning won't
+    search-space boundaries (SEARCH_SPACE above) to ensure parameter tuning won't
     accidentally demote valid Czech text.
     """
     for param in _SWEPT_PARAMS:

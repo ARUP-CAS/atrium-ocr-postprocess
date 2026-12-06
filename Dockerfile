@@ -73,11 +73,10 @@ WORKDIR /app
 #
 #    Runtime requirements only (atrium-project#69, roadmap H4). The image used to install
 #    setup/requirements-test.txt (pytest, pytest-cov, httpx, openapi-spec-validator, PyYAML)
-#    and setup/requirements-sweep.txt (optuna, SALib, scikit-learn, matplotlib) as well --
-#    the sweep file against its own header ("NOT needed by the production pipeline"). Nothing
-#    the ENTRYPOINTs reach imports a package only those two carry: the tests run on the CI
-#    runner, and the constant sweep (tools/run_optim_pipeline.sh) runs in a host venv and
-#    installs its own extras. fastapi/pydantic keep their exact pins in service/requirements.txt.
+#    and the parameter sweep's requirements (optuna, SALib, scikit-learn, matplotlib; on the
+#    `research` branch since 2.1.0-beta) as well. Nothing the ENTRYPOINTs reach imports a
+#    package only those carried: the tests run on the CI runner. fastapi/pydantic keep their
+#    exact pins in service/requirements.txt.
 COPY setup/requirements.txt setup/
 COPY service/requirements.txt service/requirements.txt
 # pytorch.org's CDN can stall a download mid-wheel: on 2026-11-03 keyword-extract's `llm` build failed on
@@ -120,7 +119,7 @@ RUN useradd --create-home --uid 10001 atrium
 #    project's fastText language-ID model, 1,176,355,829 bytes, CC BY-NC 4.0 -- NOT the
 #    126 MB fastText `lid.176.bin` its local name suggests. The name stays (roadmap H3's
 #    rename is retired): it is the default in classify_TEXT.py (FASTTEXT_MODEL), setup/config.txt,
-#    service/text_inference.py (FASTTEXT_MODEL_PATH), tools/quality_model/ and tests/test_config_constants.py,
+#    service/text_inference.py (FASTTEXT_MODEL_PATH) and tests/test_config_constants.py,
 #    and the alto-models volume is seeded from the image only when it is EMPTY, so a renamed
 #    file would never reach an existing volume.
 #

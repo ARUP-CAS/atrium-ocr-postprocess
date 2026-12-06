@@ -245,11 +245,10 @@ class TestDedupAndNoOp:
         ("stop a bare majority pushing a readable line into Trash") measure at
         zero groups: the case it was written for cannot occur.
 
-        Pinned HERE, on the production function. The existing test in
-        tests/test_short_garbage_witness_report.py pins the offline report
-        tool's own `_vote()`, which is a re-implementation -- so until this test
-        existed, the behaviour the decision rests on was asserted only against
-        a copy of itself.
+        Pinned HERE, on the production function. Until this test existed, the
+        behaviour the decision rests on was asserted only against an offline
+        report tool's re-implementation of the vote (now on the `research`
+        branch), a copy of itself.
 
         Renaming a category, or adding one that sorts before 'Clear', flips
         every tie silently. This test is the alarm.

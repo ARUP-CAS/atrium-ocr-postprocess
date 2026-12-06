@@ -12,7 +12,6 @@ from classify_TEXT import CSV_HEADER, _fast_track_row, _row_from_dict
 from text_util import (
     CATEG_NOISY_SCORE_MAX,
     LANG_REMAP_ALWAYS,
-    _has_shape_garbage_evidence,
     categorize_line,
     compute_garbage_density,
     compute_quality_score,
@@ -34,7 +33,6 @@ from text_util import (
     remap_lang,
     score_word,
     score_words_in_line,
-    shape_garbage_clauses,
 )
 
 
@@ -179,8 +177,8 @@ class TestIsDomainNotation:
 
         The docstring used to justify that with "separating `malakofauna` from
         `oueussd` needs a lexicon; no regex does it". The conclusion holds, the
-        reason does not: `_has_shape_garbage_evidence()` separates exactly that
-        pair on spelling alone (see TestShapeGarbageWitness). The honest form is
+        reason does not: #30's shape witness (on the `research` branch since
+        2.1.0-beta) separated exactly that pair on spelling alone. The honest form is
         that separating `malakofauna` from `edelite` needs a lexicon -- both are
         legally spelled, and only word knowledge tells them apart. Notation
         shapes and vocabulary remain different questions either way, which is
@@ -213,9 +211,9 @@ class TestIsDomainNotation:
 
     # (#30 stage 8, D33.) Bibliographic and contact citations: the shape a
     # document-frequency table can never attest, because it is quoted once.
-    # `_has_vocabulary_support()` already exempts the BOILERPLATE case --
-    # `http://www.arub.cz` repeats verbatim across 5,309 lines and is attested
-    # by that repetition -- so this class is specifically the unique citation,
+    # The witness's vocabulary support (on the `research` branch) exempted the
+    # BOILERPLATE case -- `http://www.arub.cz` repeats verbatim across 5,309 lines
+    # and was attested by that repetition -- so this class is specifically the unique citation,
     # measured on the stage-8 at-risk population: 144 lines, none appearing
     # more than 3 times, 0 false positives against the other 7,289 at-risk
     # survivors of that same measurement.
@@ -612,222 +610,3 @@ class TestCategorizeLineReason:
         qs = CATEG_NOISY_SCORE_MAX + 0.02
         cat, score, reason = categorize_line(qs, "čistý text", 2, 0.4, 200.0, return_reason=True)
         assert cat == "Clear" and reason == "clear_threshold" and score >= CATEG_NOISY_SCORE_MAX
-
-
-class TestShapeGarbageWitness:
-    """`_has_shape_garbage_evidence()` — the issue #30 second witness.
-
-    Ships behind `SHORT_GARBAGE_WITNESS_ENABLE`, which defaults to false, so
-    nothing here describes current pipeline behaviour. These are the tests that
-    make the flag safe to flip, and the ones that record why the predicate is
-    shaped the way it is: three of them exist only to pin a clause that was
-    measured, found to false-positive on real Czech, and dropped.
-    """
-
-    # OCR garbage from the issue #30 thread that the strong-evidence predicate
-    # misses entirely. Each is annotated with the clause that reaches it, so a
-    # future narrowing shows which case it would cost.
-    GARBAGE = [
-        ("oueussd", "vowel run"),
-        ("cuxoaid", "vowel run"),
-        ("IDIDIDIDIDIDUOID", "vowel run"),
-        ("nnnooo", "vowel run"),
-        ("sektlll", "triple character"),
-        ("NINNNIC", "triple character"),
-        ("Tthts I", "initial consonant geminate"),
-        ("rragment", "initial consonant geminate"),
-        ("vansasaasasa", "character variety"),
-    ]
-
-    # Everything the predicate must leave alone: the #30 vocabulary, the
-    # notation `is_domain_notation()` already recovers, Czech and German
-    # toponyms and personal names, and units.
-    VOCABULARY = [
-        "malakofauna",
-        "Equus caballus",
-        "diapozitiv",
-        "Kaaden",
-        "Pinii",
-        "kontext",
-        "Occipitale",
-        "Uniocrassus",
-        "Ossa tarsi",
-        "Canis familiaris",
-        "Phalanx proximalis",
-        "Maxilla+dentes",
-        "radius prox.sin.",
-        "1 ks",
-        "II/C",
-        "I-VIII-c",
-        "KK-XIII",
-        "Lokalisace: MM-III",
-        "Reg.Bez.Aussig.",
-        "12,5 cm",
-        "mm",
-        "Tb.",
-        "dr",
-        "hl",
-        "Aachen",
-        "Hannah",
-        "Otto",
-        "Emma",
-        "Anna",
-        "Praha 6",
-        "Brno",
-    ]
-
-    @pytest.mark.parametrize("text, clause", GARBAGE, ids=[t for t, _ in GARBAGE])
-    def test_thread_garbage_is_witnessed(self, text, clause):
-        assert _has_shape_garbage_evidence(text) is True, f"{text!r} should be reached by the {clause} clause"
-
-    @pytest.mark.parametrize("text", VOCABULARY)
-    def test_real_vocabulary_is_not_witnessed(self, text):
-        assert _has_shape_garbage_evidence(text) is False
-
-    @pytest.mark.parametrize("text", TestIsDomainNotation.URL_NOTATION)
-    def test_url_and_email_citations_are_not_witnessed(self, text):
-        """The D33 veto reaches the witness too: `is_domain_notation()` is
-        checked before the clause loop even starts (`shape_garbage_clauses()`),
-        so every shape it now recognises is out of the witness's reach as well,
-        not only `rule_short_garbage`'s."""
-        assert _has_shape_garbage_evidence(text) is False, f"{text!r}: {shape_garbage_clauses(text)}"
-
-    @pytest.mark.parametrize(
-        "text",
-        ["vrstva", "vrstva 3", "vrstvy", "vrstvou", "vrstvami", "ctvrtek", "ctvrt", "zmrzl", "scvrkl"],
-    )
-    def test_consonant_run_czech_is_not_witnessed(self, text):
-        """The clause that was measured and dropped, pinned by its counterexample.
-
-        `_RE_FUSED_CONSONANT_RUN` (5+ consonants) matches every one of these.
-        They are ordinary diacritic-free Czech, and `vrstva` ("layer") is the
-        commonest noun in archaeological field documentation -- `vrstva 3`
-        satisfies every condition of the short-garbage route at production
-        signals, so a witness carrying that clause would send it to Trash.
-
-        Asserted on the regex too, so this reads as "the clause matches and we
-        do not use it" rather than as a coincidence that could quietly stop
-        being true.
-        """
-        import text_util as tu
-
-        assert tu._RE_FUSED_CONSONANT_RUN.search(text), "premise: the dropped clause does match this"
-        assert _has_shape_garbage_evidence(text) is False
-
-    def test_long_compound_is_not_witnessed(self):
-        """detect_fused_words' `len(core) > 14` clause, likewise dropped.
-
-        Length is not evidence of garbage in a compounding language. Both
-        assertions together are the point: the signal fires, and the witness
-        deliberately does not read it.
-        """
-        assert detect_fused_words("Skelettmaterial") == 1
-        assert _has_shape_garbage_evidence("Skelettmaterial") is False
-
-    def test_german_triple_consonant_compound_is_not_witnessed(self):
-        """`Schifffahrt` is a word; the triple-character clause is length-capped.
-
-        Post-1996 German orthography keeps all three consonants at a compound
-        seam, so the raw triple test hits real vocabulary. `sektlll` and
-        `NINNNIC` are 7 letters, well inside the cap.
-        """
-        assert _has_shape_garbage_evidence("Schifffahrt") is False
-
-    @pytest.mark.parametrize("text", ["edelite", "vfetennl k.", "Slaot-o hiezazzt"])
-    def test_phonotactically_legal_residue_stays_out_of_reach(self, text):
-        """The honest boundary of the whole approach, asserted rather than omitted.
-
-        These are garbage by the annotation and legal by their spelling. No
-        character-level test separates them from `malakofauna`; only word
-        knowledge does. Issue #30 D14 is that work, and this test is what stops
-        the predicate being read as a solution to it.
-        """
-        assert _has_shape_garbage_evidence(text) is False
-
-    # The roman-numeral false positives, measured on the 508 annotated lines
-    # (#30, 2026-09-10). Flag-on moved 26 of the 508 and broke 12; every broken
-    # line carried a roman numeral. Each row names the numeral and the clause
-    # that convicted it, so the exemption's cost stays visible.
-    ROMAN_NUMERAL_LINES = [
-        ("Sonda VIII/3", "VIII", "vowel run + triple character"),
-        ("12.VIII.1977,", "VIII", "vowel run + triple character"),
-        ("CCV. CCVI.", "CCVI", "initial consonant geminate"),
-        ("205; CCLXII).", "CCLXII", "initial consonant geminate"),
-        ("166. Hr.XLIII.1.", "XLIII", "vowel run + triple character"),
-        ("Lokalisace: I-VIII-eneol.II", "VIII", "vowel run + triple character"),
-        ("w XVIII.", "XVIII", "vowel run + triple character"),
-    ]
-
-    @pytest.mark.parametrize(
-        "text, numeral, clause",
-        ROMAN_NUMERAL_LINES,
-        ids=[t for t, _, _ in ROMAN_NUMERAL_LINES],
-    )
-    def test_roman_numerals_are_not_witnessed(self, text, numeral, clause):
-        """Premise and conclusion together: the clause matches, and we exempt it.
-
-        This is the one class the witness demonstrably got wrong on real
-        annotated lines rather than on invented ones, which is why it is pinned
-        line-for-line instead of by a single representative.
-        """
-        import text_util as tu
-
-        assert tu._RE_ROMAN_TOKEN.match(numeral), "premise: this is the numeral the exemption reads"
-        assert _has_shape_garbage_evidence(text) is False, f"{text!r} was convicted by the {clause} clause"
-
-    def test_the_exemption_sits_above_every_clause(self):
-        """Why the fix is not a change to the triple-character clause.
-
-        The thread's diagnosis was that the triple clause reads `III` as a
-        stutter. That is true and incomplete: `I` is a vowel, so `III` is a
-        3-vowel run as well, and `CC` opens a consonant geminate. Exempting any
-        single clause leaves the others to convict the same line -- which is why
-        the exemption is placed above all four.
-        """
-        import text_util as tu
-
-        assert tu._RE_FUSED_VOWEL_RUN.search("VIII"), "premise: the vowel-run clause also reaches VIII"
-        assert tu._RE_TRIPLE_ALPHA_RUN.search("VIII"), "premise: so does the triple clause"
-        assert tu._RE_INITIAL_CONSONANT_GEMINATE.match("CCVI"), "premise: and the geminate clause reaches CCVI"
-
-    @pytest.mark.parametrize(
-        "text",
-        ["sektlll", "utlll", "tirrttitt", "IAALAILIL", "SEEEEEEEEEEEE:"],
-    )
-    def test_the_lines_the_witness_fixes_are_still_witnessed(self, text):
-        """The other half of the same measurement: 12 lines it correctly fixed.
-
-        The exemption is only worth having if it costs none of these. All five
-        are the garbage the thread named by hand when the flag was measured.
-        """
-        assert _has_shape_garbage_evidence(text) is True
-
-    def test_lowercase_numeral_glyph_garbage_is_still_witnessed(self):
-        """Why `_RE_ROMAN_TOKEN` and not `RE_ROMAN_NUMERAL`.
-
-        Every letter of `lllll` is a roman numeral glyph, so the lowercase-
-        accepting pattern would exempt it. The uppercase-only token pattern is
-        what keeps this a numeral exemption rather than a hole.
-        """
-        import text_util as tu
-
-        assert tu.RE_ROMAN_NUMERAL.match("lllll"), "premise: the lowercase pattern would exempt this"
-        assert tu._RE_ROMAN_TOKEN.match("lllll") is None
-        assert _has_shape_garbage_evidence("lllll") is True
-
-    def test_the_exemptions_known_cost_is_recorded(self):
-        """The one case the exemption gives up, asserted rather than left implicit.
-
-        An all-numeral-glyph stutter inside the 7-character cap is now exempt.
-        `DIDIDID` is not a corpus line -- it is the shape `IDIDIDIDIDIDUOID`
-        would have if it were short enough -- and the length cap is what stops
-        the real one from following it out.
-        """
-        assert _has_shape_garbage_evidence("DIDIDID") is False
-        assert _has_shape_garbage_evidence("IDIDIDIDIDIDUOID") is True
-
-    def test_witness_is_not_read_at_default_config(self):
-        """The flag ships false, so nothing above changes a category yet."""
-        import text_util as tu
-
-        assert tu.SHORT_GARBAGE_WITNESS_ENABLE is False

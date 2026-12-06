@@ -77,10 +77,6 @@ English-only `distilgpt2`, recalibrate `PERPLEXITY_THRESHOLD_MAX` first: perplex
 architectures (about `3000.0` suits `distilgpt2`), so a value tuned for one model is wrong for the other
 ([the parameters that scale with the model](../docs/configuration.md)).
 
-**GLM-4v-9b is not loaded by the service.** Only the batch pipeline's `--method glm` uses it. It needs a GPU with
-at least 48 GB of memory (an NVIDIA RTX A6000, for example, or several GPUs); on a consumer GPU such as a 3090 or
-4090 it will probably run out of memory.
-
 ## Endpoints
 
 Every request and response field, and the error body, is typed in [`openapi.json`](openapi.json) (see

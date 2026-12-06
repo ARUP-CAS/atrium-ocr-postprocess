@@ -31,9 +31,10 @@ pip install -r requirements-test.txt
 
 [The evaluation page](evaluation/categorization.md#measuring-a-change) lists the tools:
 `tools/recategorize_from_csv.py`, `tools/corpus_change.py` and `tools/rule_coverage_report.py`.
-`tools/decide_lines.py` tags the lines the rules are least sure of and asks a decision model about them. It is
-parked during the AMČR pilot: not part of the pipeline or the service
-([usage](usage.md#ask-a-decision-model-about-lines-toolsdecide_linespy)).
+The quality model, the parameter sweeps, the annotation and gold tools, the #30 reports and switches (the shape
+witness, the corpus lexicon, the page perplexity blend), the decision-model tool `tools/decide_lines.py` and the
+GLM-4v extraction method are on the
+[`research` branch](https://github.com/ufal/atrium-ocr-postprocess/tree/research) since 2.1.0-beta.
 
 ## Vendored code
 
@@ -111,7 +112,7 @@ id and the images were renamed with it: the images are `ghcr.io/ufal/atrium-ocr-
 atrium-alto-postprocess`.
 
 Its open issues moved here and were renumbered. Issue #30 there ("Algorithm change for 2010+ years documents"), which
-the pages under `docs/issue30/` and `tools/` cite, is [#3](https://github.com/ufal/atrium-ocr-postprocess/issues/3)
+the code and the decision record cite, is [#3](https://github.com/ufal/atrium-ocr-postprocess/issues/3)
 here. Issue #23 (fine-tuning a model for the quality score) is
 [#4](https://github.com/ufal/atrium-ocr-postprocess/issues/4).
 

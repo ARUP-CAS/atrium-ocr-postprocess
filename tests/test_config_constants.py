@@ -123,7 +123,7 @@ def test_tier1_key_roundtrip_from_alternate_config(tmp_path):
 #
 # Nothing used to check that the two sides matched in either direction, which is
 # how eight TEXT_UTILS constants came to be declared in text_util.py, read
-# through _get_float(), and advertised as tunable in tools/SWEEP_NOTES.md while
+# through _get_float(), and advertised as tunable in the parameter sweep's notes while
 # having no key in setup/config.txt at all — they silently ran on their in-code
 # defaults and no test could see it.
 # ---------------------------------------------------------------------------

@@ -54,7 +54,6 @@ from itertools import groupby
 from pathlib import Path
 from typing import List, Optional
 
-import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
@@ -77,10 +76,6 @@ from text_util import (
     PAGE_GARBAGE_LANG_MAX,
     PAGE_GARBAGE_MEDIAN_QS_MAX,
     PAGE_GARBAGE_NOISY_QS_MAX,
-    PAGE_PPL_BLEND_ENABLE,
-    PAGE_PPL_BLEND_WEIGHT,
-    PAGE_PPL_LONG_MIN_WC,
-    PAGE_PPL_MIN_LONG_LINES,
     PERPLEXITY_THRESHOLD_MAX,
     PPL_FAILED,
     PPL_INVERTED_MIN,
@@ -114,7 +109,6 @@ from text_util import (
     merge_split_words,
     perplexity_window,
     pre_filter_line,
-    quality_word_set,
     remap_lang,
     score_words_in_line,
 )
@@ -149,7 +143,6 @@ CSV_HEADER = [
     "orig_lang_score",
     "perplex",
     "perplex_raw",
-    "perplex_blend",
     "word_count",
     "char_count",
     "garbage_density",
@@ -188,7 +181,6 @@ def score_line(
     perplexity: float,
     known_lang_bases: frozenset,
     expected_langs: "list | tuple | None",
-    apply_short_cap: bool = True,
 ) -> dict:
     """Assemble every per-line signal and categorise it — the ONE scoring step.
 
@@ -214,16 +206,6 @@ def score_line(
       Both are returned: ``trust_lang_score`` drives the decision, ``lang`` /
       ``lang_score`` are what gets stored.
 
-    ``apply_short_cap`` exists for exactly one caller. ``SHORT_PPL_CAP`` flattens
-    perplexity for ``wc <= 2``, which is correct when the number came straight
-    from the LM — it is unreliable on one or two tokens. But
-    ``apply_page_perplexity_blend()`` has *already* replaced that number with a
-    page-relative one, and re-capping it there pinned the blended value back to
-    850 before any rule could read it, leaving the row internally inconsistent:
-    ``perplex`` held the blend while ``categ`` had been computed at the cap. The
-    default keeps every other caller, and
-    ``test_short_ppl_cap_applies_to_one_and_two_token_lines_only``, untouched.
-
     All tunables are read at call time through this module's globals, so an
     enclosing ``override_constants`` block is honoured.
 
@@ -244,7 +226,7 @@ def score_line(
 
     ppl_raw = perplexity
     ppl_val = perplexity
-    if apply_short_cap and wc <= 2 and ppl_val > SHORT_PPL_CAP:
+    if wc <= 2 and ppl_val > SHORT_PPL_CAP:
         ppl_val = SHORT_PPL_CAP
 
     # (#5/#11/#8) density and vowels ride the ORIGINAL (pre-repair) line so
@@ -263,13 +245,7 @@ def score_line(
     is_upright_czech, ghost_dominated = analyze_rotation_signals(text_content)
     caps_header = is_all_caps_line(text_content)
     weird_ratio = compute_word_weird_ratio(score_words_in_line(text_content))
-    # (#30 D26) `quality_word_set()` is None unless QUALITY_VOCABULARY_ENABLE is
-    # set and a lexicon is configured, in which case this call is exactly what it
-    # has always been. Armed, `valid_word_ratio` stops being a shape proxy and
-    # becomes a real vocabulary measure -- and moves quality_score on every line,
-    # which is why it ships off. Measured on gold as 08d (07b's valid re-run): a
-    # decisive REJECT, 212 fixes against 540 breaks, `Clear`-loss 40 -> 180.
-    valid_ratio = compute_valid_ratio(text_content, quality_word_set())
+    valid_ratio = compute_valid_ratio(text_content)
 
     structured_flag = is_structured_line(text_content)
     damaged_flag = count_damaged_tokens(text_content) > 0
@@ -394,12 +370,8 @@ def row_from_signals(
         "perplex": f"{sig['perplex']:.2f}",
         # The uncapped LM value. Equal to `perplex` whenever SHORT_PPL_CAP did
         # not bite; recorded because the capped value is otherwise the only one
-        # kept, which makes the blend below impossible to compute or re-tune
-        # offline (blending from a constant blends a constant).
+        # kept, and a re-tuning offline needs the uncapped number.
         "perplex_raw": f"{sig['perplex_raw']:.2f}",
-        # Written by apply_page_perplexity_blend(); blank when the blend did not
-        # run or did not change the value.
-        "perplex_blend": "",
         "word_count": sig["word_count"],
         "char_count": sig["char_count"],
         "garbage_density": f"{sig['garbage_density']:.4f}",
@@ -707,7 +679,6 @@ def _fast_track_row(file_id, page_id, line_num, clean_text, original_text, split
         "orig_lang_score": "0.0000",
         "perplex": "0.00",
         "perplex_raw": "0.00",
-        "perplex_blend": "",
         "word_count": 0,
         "char_count": len(clean_text),
         "garbage_density": "0.0000",
@@ -736,141 +707,6 @@ def _fast_track_row(file_id, page_id, line_num, clean_text, original_text, split
         "pp_page_context": False,
     }
     return _row_from_dict(d)
-
-
-def apply_page_perplexity_blend(
-    df: "pd.DataFrame",
-    *,
-    known_lang_bases: frozenset | None = None,
-    expected_langs: "list | tuple | None" = None,
-) -> "pd.DataFrame":
-    """Give 1-2 token lines a usable perplexity by reading them against their page.
-
-    Disabled unless ``PAGE_PPL_BLEND_ENABLE``; with the flag off this returns the
-    frame untouched and ``perplex_blend`` stays blank everywhere.
-
-    **Why this exists.** ``SHORT_PPL_CAP`` flattens perplexity to 850 for
-    ``wc <= 2``, and the capped value is what is both scored and stored, so the
-    raw LM number never survives to the CSV. 850 is below ``HARD_SWEEP_PPL_MIN``
-    (1000), ``PPL_EXTREME_MIN`` (3000) and ``PPL_GARBAGE_ABSOLUTE`` (30000),
-    which means **no perplexity rule can fire on a short line at all**. Removing
-    the cap does not fix it either: both surviving routes also gate on *low*
-    language-ID confidence, and on this population the confidence is
-    anti-correlated with quality -- ``oueussd`` scores 0.9163 while
-    ``malakofauna`` scores 0.56 -- so uncapping demotes real notation around
-    perplexity 3000 while ``oueussd`` survives to 30000.
-
-    **What it does instead.** A short line's perplexity is only interpretable
-    next to the page it came from. The reference is the *median* perplexity of
-    the page's long lines, and the blend is geometric:
-
-        blended = exp(w * ln(own) + (1 - w) * ln(reference))
-
-    Both choices are load-bearing. The median resists the tail -- a page holding
-    one 6e7 outlier still yields a reference around 39, where a mean would give
-    1.5e7. And the averaging has to happen in log space for the same reason:
-    perplexity here spans six orders of magnitude, so an arithmetic blend is just
-    the largest value.
-
-    **What it is not.** This is a page-consistency prior, not a garbage detector.
-    On a mixed page it pulls a garbage token toward its clean neighbours, and on
-    a garbage page it pushes a clean token up. That is the intended behaviour --
-    it makes "unusual for this page" measurable -- but it means the constants
-    need calibrating on a real collection before the flag is turned on.
-
-    Blending always reads the immutable ``perplex_raw``, never ``perplex``, so
-    running this twice is a fixed point rather than a slow drift.
-    """
-    if df.empty or not PAGE_PPL_BLEND_ENABLE:
-        return df
-
-    required = {"perplex_raw", "word_count", "page_num", "categ"}
-    if not required.issubset(df.columns):
-        return df
-
-    df = df.copy()
-    if "perplex_blend" not in df.columns:
-        df["perplex_blend"] = ""
-
-    raw = pd.to_numeric(df["perplex_raw"], errors="coerce")
-    wc = pd.to_numeric(df["word_count"], errors="coerce").fillna(0)
-    scoreable = ~df["categ"].isin(["Empty", "Non-text"]) & (raw > 0)
-
-    # Document-level fallback, used when a page has too few long lines to trust.
-    doc_long = raw[scoreable & (wc >= PAGE_PPL_LONG_MIN_WC)]
-    doc_reference = float(np.median(doc_long)) if len(doc_long) >= PAGE_PPL_MIN_LONG_LINES else None
-
-    weight = PAGE_PPL_BLEND_WEIGHT
-
-    for _page_id, page_df in df.groupby("page_num"):
-        page_long = raw.loc[page_df.index][
-            scoreable.loc[page_df.index] & (wc.loc[page_df.index] >= PAGE_PPL_LONG_MIN_WC)
-        ]
-
-        if len(page_long) >= PAGE_PPL_MIN_LONG_LINES:
-            reference = float(np.median(page_long))
-        elif doc_reference is not None:
-            reference = doc_reference
-        else:
-            # No usable reference anywhere: leave the page exactly as it was,
-            # which is today's SHORT_PPL_CAP behaviour.
-            continue
-
-        if not np.isfinite(reference) or reference <= 0:
-            continue
-
-        targets = page_df.index[
-            (wc.loc[page_df.index] <= 2) & scoreable.loc[page_df.index] & np.isfinite(raw.loc[page_df.index])
-        ]
-
-        for idx in targets:
-            own = float(raw.loc[idx])
-            if own <= 0:
-                continue
-
-            blended = float(np.exp(weight * np.log(own) + (1.0 - weight) * np.log(reference)))
-
-            if not np.isfinite(blended) or f"{blended:.2f}" == f"{float(df.loc[idx, 'perplex']):.2f}":
-                # Unchanged -- leave perplex_blend blank so the column reads as
-                # "this line was not moved", not "moved to the same value".
-                continue
-
-            df.loc[idx, "perplex_blend"] = f"{blended:.2f}"
-            df.loc[idx, "perplex"] = f"{blended:.2f}"
-
-            # Re-score at the blended perplexity. This is what actually moves
-            # the category: apply_document_postprocessing only smooths existing
-            # labels, it never recomputes a quality score.
-            if known_lang_bases is None:
-                continue
-
-            row = df.loc[idx]
-            text_content = str(row.get("text", "") or "")
-            original_text = str(row.get("original_text", "") or "") or text_content
-
-            try:
-                orig_lang_score = float(row.get("orig_lang_score", 0.0) or 0.0)
-            except (TypeError, ValueError):
-                continue
-
-            sig = score_line(
-                text_content=text_content,
-                original_text=original_text,
-                original_lang=str(row.get("original_lang", "") or ""),
-                original_lang_score=orig_lang_score,
-                perplexity=blended,
-                known_lang_bases=known_lang_bases,
-                expected_langs=expected_langs,
-                # The blended value IS the page-relative correction; re-capping
-                # it here would pin it straight back to SHORT_PPL_CAP and make
-                # this whole pass inert.
-                apply_short_cap=False,
-            )
-
-            df.loc[idx, "categ"] = sig["categ"]
-            df.loc[idx, "quality_score"] = f"{sig['quality_score']:.4f}"
-
-    return df
 
 
 def apply_document_postprocessing(df: "pd.DataFrame") -> "pd.DataFrame":
@@ -914,9 +750,7 @@ def apply_document_postprocessing(df: "pd.DataFrame") -> "pd.DataFrame":
     #
     # Renaming a category, or adding one that sorts before 'Clear', would change
     # which way every tie falls, silently. `tests/test_page_postprocess.py`
-    # pins this on THIS function; a second test in
-    # tests/test_short_garbage_witness_report.py pins the offline tool's
-    # re-implementation of the same vote.
+    # pins this on THIS function.
     #
     # Measured full-archive (2026-09-22, lexicon armed): 43,103 groups, 43,052
     # unanimous, 51 contested, 17 of them ties. The vote pulls 10 readable lines
@@ -1203,13 +1037,6 @@ def process_document(task):
             df = read_doc_line_csv(part_path, file_id)
 
             if not df.empty:
-                df = apply_page_perplexity_blend(
-                    df,
-                    known_lang_bases=frozenset(
-                        _lang_base(lng) for lng in ((trusted_bases or []) + (expected_langs or []))
-                    ),
-                    expected_langs=expected_langs,
-                )
                 df = apply_document_postprocessing(df)
 
             # (#3.7) UTF-8 keeps Czech diacritics intact on the finalised file.

@@ -597,8 +597,8 @@ def test_reach_real_engine_agrees_in_and_out_of_process(tmp_path):
     outputs = []
     for workers in ("1", "2"):
         inputs["out"] = tmp_path / f"w{workers}" / "16r"
-        arms = (("p50", "LOWPPL_CLEAR_MAX=50.0"), ("ship",), ("floor", "SHORT_GARBAGE_WITNESS_FLOOR=true"))
-        rc = _reach(inputs, "--pair", "p50", "ship", "--pair", "ship", "floor", "--workers", workers, arms=arms)
+        arms = (("p50", "LOWPPL_CLEAR_MAX=50.0"), ("ship",), ("n85", "CATEG_NOISY_SCORE_MAX=0.85"))
+        rc = _reach(inputs, "--pair", "p50", "ship", "--pair", "ship", "n85", "--workers", workers, arms=arms)
         assert rc == 0
         summary = json.loads(Path(f"{inputs['out']}_summary.json").read_text(encoding="utf-8"))
         assert summary["lines_read"] == 15 and not summary["unreadable"]
@@ -609,7 +609,7 @@ def test_reach_real_engine_agrees_in_and_out_of_process(tmp_path):
             (
                 {k: v for k, v in summary["arms"].items()},
                 {k: {x: y for x, y in v.items() if x != "changes_csv"} for k, v in summary["pairs"].items()},
-                Path(f"{inputs['out']}_ship__floor_changes.csv").read_text(encoding="utf-8"),
+                Path(f"{inputs['out']}_ship__n85_changes.csv").read_text(encoding="utf-8"),
             )
         )
     assert outputs[0] == outputs[1]

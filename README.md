@@ -137,8 +137,7 @@ Open Marketplace record:
   ([details](docs/usage.md#a-file-that-cannot-be-read)).
 - **The published images run on the CPU.** A GPU needs a CUDA build of torch: a checkout, or the batch image
   built locally with `docker-compose.gpu.yml`. The batch classification and the LayoutReader reading order are
-  slow without one, and the GLM extraction method needs about 48 GB of GPU memory
-  ([the GLM method](docs/usage.md#glm-method)).
+  slow without one.
 
 ## Documentation
 
@@ -170,9 +169,8 @@ The code is MIT ([LICENSE](LICENSE)). Vendored code keeps its own licence: `alto
 [cneud/alto-tools](https://github.com/cneud/alto-tools) by Clemens Neudecker, Apache-2.0
 ([LICENSES/](LICENSES)). The models have their own terms: FastText language identification
 ([facebook/fasttext-language-identification](https://huggingface.co/facebook/fasttext-language-identification), CC BY-NC 4.0),
-[Qwen2.5-0.5B](https://huggingface.co/Qwen/Qwen2.5-0.5B) (Apache-2.0), LayoutLMv3 through
-[LayoutReader](https://huggingface.co/hantian/layoutreader) (CC BY-NC-SA 4.0) and
-[GLM-4v-9b](https://huggingface.co/THUDM/glm-4v-9b) (GLM-4 licence). Each run lists the components it used,
+[Qwen2.5-0.5B](https://huggingface.co/Qwen/Qwen2.5-0.5B) (Apache-2.0) and LayoutLMv3 through
+[LayoutReader](https://huggingface.co/hantian/layoutreader) (CC BY-NC-SA 4.0). Each run lists the components it used,
 each with its own licence or terms. No licence of an output is computed: the rights in an output follow the
 source document. The inventory is [setup/para_config.txt](setup/para_config.txt), with the licences in
 [docs/reference/licences.md](docs/reference/licences.md); what a run records is in

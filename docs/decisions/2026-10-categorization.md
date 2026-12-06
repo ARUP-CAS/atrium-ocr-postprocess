@@ -17,7 +17,7 @@ model on it are deferred by the AMČR baseline. The known limits are measurement
 to patch inside it. The one exception, `LOWPPL_CLEAR_MAX` 50 → 35, broke no labelled line.
 
 **Consequence:** The collections are re-scored with `LOWPPL_CLEAR_MAX` 35 as `DOC_LINE_CATEG_1210`. The witness floor
-stays off and the shape witness is held. `Trash` stays the verdict for short garbage, and web and e-mail addresses
+stays off and the shape witness is held; both moved to the `research` branch in 2.1.0-beta. `Trash` stays the verdict for short garbage, and web and e-mail addresses
 read `Clear`. The sections below give the measurements behind each choice.
 
 Dated decisions behind the line categoriser of ocr-postprocess, kept with the measurements that settled them. The
@@ -77,7 +77,7 @@ Notes that stood in the rules until 2026-10-20, about mechanisms earlier revisio
 > internally inconsistent, and the whole feature could not move a category at any magnitude. Every blend
 > test passed throughout, because they assert on the blended *number*; the only `categ` assertion was an
 > idempotence check, which passes trivially when nothing moves. `TestBlendReachesTheRules` now asserts on
-> a category actually changing.
+> a category actually changing. The blend, never switched on, moved to the `research` branch in 2.1.0-beta.
 
 ## The definition note (2026-10-01 revision)
 
@@ -117,7 +117,7 @@ Notes that stood in the rules until 2026-10-20, about mechanisms earlier revisio
 > route can read separates those lines. A clean companion word on the line moves the census head
 > the right way (358 → 275 errors) and the sample tail the wrong way (1,180 → 1,636). The
 > recoverability bands are 60/40 at best. So the fallback applies.
-> See [`issue30/issue30_review_request.md`](../issue30/issue30_review_request.md) § 6 and
+> See [`issue30/issue30_review_request.md`](https://github.com/ufal/atrium-ocr-postprocess/blob/research/docs/issue30/issue30_review_request.md) § 6, on `research`, and
 > [`../README.md`](../../README.md)'s five-category table.
 
 ## Gate 0b, the address route
@@ -131,9 +131,9 @@ Structural short-garbage route (e.g. `olie`). Recorded as `trash_threshold`. It 
 `quality_score < CATEG_TRASH_SCORE_MAX + 0.35` **and** a second witness holds. On the short diacritic-free population
 `_has_strong_garbage_evidence()` returns `False` for *everything*, garbage and real domain vocabulary alike. Requiring
 it here was therefore a suspension of the rule rather than a narrowing, at a measured cost of roughly **26,000 garbage
-lines reaching `Clear`**. `_has_shape_garbage_evidence()` (`SHORT_GARBAGE_WITNESS_ENABLE`, **off by default**) is the
-second witness that does discriminate; it is now wired here as an additional disjunct and is documented under §5c
-below. This is the **only** site in the short-line path that returns `Trash` — section 7's `damage` branch returns
+lines reaching `Clear`**. `_has_shape_garbage_evidence()` (`SHORT_GARBAGE_WITNESS_ENABLE`, **off by default**) was the
+second witness that does discriminate; it was wired here as an additional disjunct, is described
+[below](#gate-6-the-shape-witness-_has_shape_garbage_evidence), and moved to the `research` branch in 2.1.0-beta. This is the **only** site in the short-line path that returns `Trash` — section 7's `damage` branch returns
 `Noisy` — which is why the witness belongs here and nowhere else.
 
 ## Gate 6, `rule_domain_notation`
@@ -142,7 +142,8 @@ Consulted at **two** narrow sites — the outer guard of `rule_short_garbage`, a
 
 ## Gate 6, the shape witness (`_has_shape_garbage_evidence()`)
 
-Condition and rationale, as the issue #30 round left them:
+Condition and rationale, as the issue #30 round left them. The witness, its switches and the token lexicon moved to
+the [`research` branch](https://github.com/ufal/atrium-ocr-postprocess/blob/research/text_util.py) in 2.1.0-beta; the scorer on `test` has none of them.
 
 **Off by default** (`SHORT_GARBAGE_WITNESS_ENABLE=false`). A phonotactic **shape** test over sub-tokens of ≥
 `SHORT_GARBAGE_WITNESS_MIN_ALPHA` (def: 4) alphabetic characters. It fires on a **vowel run** (3 in a row by default,
@@ -168,7 +169,7 @@ rewrites to Czech; a caller that passes no label gets the strict threshold. **Kn
 legal residue (`edelite`, `vfetennl k.`) is out of reach by construction. It needs a lexicon (#30 D14), with an
 optional `no_vocabulary` clause behind `SHORT_GARBAGE_LEXICON_CONVICT` (false). The language label on a short damaged
 line is often wrong (#30 Z5). **Measured against the 2,064 scored rows of the gold sidecar**
-(`tools/gold/sidecars/issue30_gold_2067.csv`): with the document cascade it passes the adoption gate (errors 513 →
+([`tools/gold/sidecars/issue30_gold_2067.csv`](https://github.com/ufal/atrium-ocr-postprocess/blob/research/tools/gold/sidecars/issue30_gold_2067.csv), on `research`): with the document cascade it passes the adoption gate (errors 513 →
 503, `Clear`-loss 38 → 38, 12 fixes / 2 breaks, p = 0.013, and 503 → 502 / 38 → 37 with the language split). Per line
 (`--no-postprocessing`) it fails the gate: `Clear`-loss 53 → 54. @david-spacil's independent re-check of his 508 lines
 on the **default config (no lexicon)**, 2026-09-23: agreement 326 → 335/508 on `4ed309a`, 16 lines moved (11 fixed, 2
@@ -177,7 +178,7 @@ an unrelated commit (`cc4990e`, 2026-09-18); it is restored and pinned by tests.
 `Noisy`), is damage a reader can decipher, which this route can only answer with `Trash`. **Confirmed by him on
 `3b02959`, with the guard restored: 336/508.** 15 lines moved (11 fixed, 1 broken, 3 wrong either way), `Lokolieace:
 •VIII,` was the only break, and 0 of 508 changed with the flag off. **@DanaKriv's 357 decisions (2026-10-01, returned
-in place in `docs/issue30/census.csv` + `sample.csv`), text-only, no lexicon, after D46:** projected tail errors 4,844
+in place in [`docs/issue30/census.csv`](https://github.com/ufal/atrium-ocr-postprocess/blob/research/docs/issue30/census.csv) + `sample.csv`, on `research`), text-only, no lexicon, after D46:** projected tail errors 4,844
 → 1,180 of 5,646 lines. Census head 339 → 358 of 558 (decipherable damage, which this route answers `Trash`, Q6).
 `Clear`-loss 0 in both. Before D46 her only two at-risk `Clear` labels (`XXX,1937,str. 21`, `okraj sekt.III,konec`)
 were convicted. **Stage 12, the same labels on the real lines, lexicon armed (2026-10-01):** on Dana's 826 lines
@@ -200,7 +201,7 @@ therefore move `Clear`-loss in the pipeline even though no A/B on the sidecars s
 over both collections with the shipped config (no token table) it moved 25,448 lines. A blind annotation of the
 change found ≈ 3,920 fixed against ≈ 13,509 broken, including ≈ 1,250 lines annotated `Clear` (e.g. the `IV-2`
 table cells) taken to `Trash` by page rule 1. Measure it on a corpus diff (`tools/corpus_change.py`), not on the
-sidecars.
+sidecars. It moved to the `research` branch with the witness in 2.1.0-beta.
 
 ## Why notation is *not* exempt from `rule_hard_sweep`
 

@@ -39,12 +39,6 @@ WORKERS_MAX_LR     = 1
 LR_MODEL           = hantian/layoutreader
 LR_CHUNK_SIZE      = 350
 LR_MIN_CHUNK_SIZE  = 50
-OUTPUT_TXT_LLM     = ./data_samples/PAGE_TXT_LLM
-WORKERS_MAX_LLM    = 1
-LLM_MODEL          = THUDM/glm-4v-9b
-LLM_MAX_RESOLUTION = 1344
-LLM_MAX_NEW_TOKENS = 4096
-LLM_PROMPT         = OCR: Transcribe all text on this page exactly as it appears.
 OUTPUT_TXT_JSON    = ./data_samples/PAGE_TXT_JSON
 WORKERS_MAX_JSON   = 16
 # (#37) Document-assembly policy for extract_JSON_2_TXT.py's accretion into
@@ -125,21 +119,13 @@ PERPLEXITY_THRESHOLD_MAX  = 1000.0
 
 SHORT_PPL_CAP               = 850.0
 
-# ── Page-relative perplexity blend (issue #30) ──────────────────────────────
-# OFF by default. Gives 1-2 token lines a usable perplexity by reading them
-# relative to the long lines on their own page, since SHORT_PPL_CAP otherwise
-# flattens them to a constant below every perplexity threshold.
-PAGE_PPL_BLEND_ENABLE = false
-PAGE_PPL_BLEND_WEIGHT = 0.5
-PAGE_PPL_LONG_MIN_WC = 4
-PAGE_PPL_MIN_LONG_LINES = 3
 PPL_INVERTED_MIN            = 200.0
 
 # (12-factor III) Document-smoothing thresholds used by
 # apply_document_postprocessing(). These were declared in text_util.py and read
 # through _get_float(), but had no key here — so they silently ran on their
-# in-code defaults while tools/SWEEP_NOTES.md advertised all eight as tunable
-# sweep dimensions. Values below are exactly those in-code defaults, so adding
+# in-code defaults while the parameter sweep's notes advertised all eight as
+# tunable sweep dimensions. Values below are exactly those in-code defaults, so adding
 # them is behaviour-neutral.
 SURROUNDED_TRASH_QS_MARGIN  = 0.15
 PAGE_GARBAGE_CLEAR_MAX      = 0.05
@@ -245,73 +231,6 @@ WX_REPEAT_MIN               = 2
 ISOLATED_CHAR_RATIO_MAX     = 0.40
 ISOLATED_CHAR_MIN_TOKENS    = 3
 
-# ── rule_short_garbage shape witness (issue #30) ────────────────────────────
-# OFF by default; ships inert and measurable. When true, a second witness
-# becomes available to the short-line garbage route: a phonotactic SHAPE test
-# that reaches `oueussd` / `sektlll` / `cuxoaid` / `Tthts I` without touching
-# `malakofauna` / `diapozitiv` / `Equus caballus` / `vrstva` -- the four signals
-# `_has_strong_garbage_evidence()` misses on that whole population.
-# Measured against the 2,064 scored rows of the human gold set
-# (tools/gold/sidecars/issue30_gold_2067.csv), 2026-09-22: WITH the document
-# smoothing it passes the adoption gate (errors 513 -> 503, Clear-loss 38 -> 38,
-# p = 0.013; 503 -> 502 / 38 -> 37 with the vowel-run language split below);
-# per line, smoothing off, it FAILS it (Clear-loss 53 -> 54). Those gold runs
-# predate the grid-guard restore (#30 D45, 2026-09-23); @david-spacil's re-score
-# of his 508 lines on `3b02959`, which has it, confirms the direction: 326 -> 336
-# agreement, one break (`Lokolieace: •VIII,`). Still off: it waits
-# on @DanaKriv's annotation of the lines it would newly discard and her agreement
-# on what `Trash` means. The in-tree sample corpus (15 lines) cannot validate it.
-# See agent_dev_logs/plans/3.plan.md and docs/issue30/README.md.
-#
-# AND DO NOT TURN IT ON WITHOUT A LEXICON. These two keys are one decision, and
-# the reason is corpus exposure, not gold. Over both full collections the witness
-# alone would newly convict 8,529 strings / 37,555 lines the pipeline currently
-# keeps (stage 08f); with the 113,100-document table it is 5,563 / 6,714 (stage
-# 9b, which also carries D33), an 82.1% drop, and what the table spares is led by
-# real words -- `ppole`, `ARCHAIA`, `Lepus europaeus`, `Triticum monococcum`.
-# Gold cannot show the difference: it labels 23 of the ~20k lines the witness
-# reaches, and there shape-only and armed score alike (round-2 5a 500 errors,
-# 5a-bis 502; the no-table 508 re-check goes 326 -> 336). No table ships in this
-# repository -- build one with tools/build_token_lexicon.py (see below).
-# (History: this block used to quote 15,217 convictions against 5,107, "1:3
-# against", scored against `categ`; 90.5% of that gap was `ppole`.)
-# text_util prints an advisory if you set this without SHORT_GARBAGE_LEXICON_PATH
-# -- advisory, not fatal, because the shape-only configuration is measured on
-# purpose (every gold A/B from stage 5a on, and the 508 re-check).
-# 2026-10-01: stage 12 scored it on @DanaKriv's lines and on the 2,064 gold,
-# lexicon armed: 12g errors 510 -> 499, Clear-loss 38 = 38, p = 0.0034; 12f
-# 648 -> 642, Clear-loss 1 = 1. The flip rule is met, and the flag is HELD so it
-# is decided together with the witness floor (#30 D47, stage 13). The text-only
-# projection (4,844 -> 1,180) is NOT the effect: gate 6 consults the witness on
-# about 3% of the lines it would convict (digest AA4).
-SHORT_GARBAGE_WITNESS_ENABLE            = false
-# (#30 D47) The witness floor: a short line (<= ISOLATED_CHAR_MIN_TOKENS words) that
-# the shape witness convicts is never `Clear` -- where the cascade would say
-# `Clear` it says `Noisy` (rule `rule_short_garbage_witness_floor`). Applied after
-# the cascade, so it never touches a `Trash`, `Noisy`, `Non-text` or `Empty`
-# verdict, and it does not need the signal half of gate 6. INDEPENDENT of
-# SHORT_GARBAGE_WITNESS_ENABLE. Boolean on purpose (Q1: convicted means damaged,
-# not necessarily illegible). Read the lexicon the same way the witness does:
-# without SHORT_GARBAGE_LEXICON_PATH it would convict real words.
-# SHIPS OFF, AND STAYS OFF (@david-spacil, 2026-10-05). Measured in stage 13
-# (13b-13e), witness off, D46 table armed: Dana's 826 lines 648 -> 346 errors
-# (303 fixes / 1 break; the 303 are 53 distinct strings, two of them 56%), the
-# 2,064 gold 510 -> 508 (2 fixes / 0 breaks). Neither sidecar holds the strings
-# the floor breaks. Over BOTH FULL COLLECTIONS with this file as shipped (no
-# table), the floor moved 25,448 lines (23,044 Clear -> Noisy, 2,322 Noisy ->
-# Trash, 82 Clear -> Trash), and a blind annotation of the change found ~3,920
-# fixed against ~13,509 broken: ARCHAIA, Latin taxa and `vodovod` (what a table
-# attests) and `PVIII`-type grid labels (what nothing exempts).
-# Clear-loss: per line the floor answers Noisy only, but it lowers its page's
-# Clear share and median score, which can fire page rule 1 in
-# apply_document_postprocessing() -- and that rule sends EVERY Noisy line on the
-# page to Trash. ~1,250 lines annotated Clear (e.g. the `IV-2` table cells)
-# reached Trash that way, invisible to the sidecars' Clear-loss. Read this rule
-# on a corpus diff (tools/corpus_change.py), not on the sidecars. Alongside the
-# witness flag the sidecars split in sign (+12 errors on Dana's lines, -9 on the
-# gold), so the witness flag is held too. Stage 16 measures the floor WITH a
-# table against the same annotation before anyone reconsiders it.
-SHORT_GARBAGE_WITNESS_FLOOR             = false
 # (#30) The hand-maintained word lists. THIS IS THE FILE FOR PEOPLE WHO KNOW THE
 # MATERIAL: units, reference labels, section headings, and -- the section that did
 # not exist before 2026-09-22 -- ordinary open-class words this archive uses that
@@ -321,14 +240,12 @@ SHORT_GARBAGE_WITNESS_FLOOR             = false
 # Why it had to exist: every word list the code carried was CLOSED-class -- Czech
 # function words, units, academic titles, catalogue markers. The open-class
 # vocabulary this issue keeps mis-convicting (`Dauerleihe`, `Kaukasus`, `ssuti`,
-# `ppole`, the taxonomy) lived only in the test suite, and the one mechanism meant
-# to cover it -- SHORT_GARBAGE_LEXICON_PATH, a corpus frequency table -- ships
-# EMPTY and no such table exists anywhere in this repository. So in the shipped
+# `ppole`, the taxonomy) lived only in the test suite, so in the shipped
 # configuration there was no open-class protection at all. The `[allowed]` section
 # fills the gap: since 2026-10-01 it carries @david-spacil's reviewed entries
-# (Q5a, PR #7), and an entry reaches both the quality score and -- Q5b, answered
-# yes the same day -- the witness's shape tests, which skip a listed word, so it
-# can never be the reason a line is discarded.
+# (Q5a, PR #7), and an entry reaches the quality score, so it can never be the
+# reason a line is discarded. (The shape witness and the corpus lexicon of #30,
+# never enabled, are on the `research` branch since 2.1.0-beta.)
 #
 # Every section in that file is a VETO: it can stop a conviction, never create
 # one. Relative paths resolve against text_util.py, not the working directory.
@@ -361,138 +278,6 @@ WORD_LISTS_PATH                         = setup/word_lists.txt
 # @DanaKriv agreed the `Trash` = illegible definition (Q1). The known limit above
 # is accepted with it: a damaged address is rated `Clear` too.
 DOMAIN_NOTATION_CATEG                   = Clear
-# Minimum ALPHABETIC characters in a sub-token before any shape test applies.
-# Also what keeps every SHORT_VALID_WORDS / _NEUTRAL_LEXICON member out by
-# construction (`se`, `po`, `mm`, `ks` are all shorter than this).
-SHORT_GARBAGE_WITNESS_MIN_ALPHA         = 4
-# Character-variety clause: distinct letters / letters at or below the max, on
-# tokens at least MIN_ALPHA long. 7 / 0.50 measured: catches `vansasaasasa`;
-# at 6 it false-positives `Hannah`.
-SHORT_GARBAGE_WITNESS_VARIETY_MIN_ALPHA = 7
-SHORT_GARBAGE_WITNESS_VARIETY_MAX       = 0.50
-# Triple-repeated-character clause applies only up to this many letters.
-# `sektlll` and `NINNNIC` are 7; the cap is what keeps the German compound
-# `Schifffahrt` out. Caveat (2026-10-05): @david-spacil annotated `sektlll`
-# (539 lines, one document) `Clear` -- a typescript `III` written with `l`,
-# read correctly. The clause's own example is a legible line.
-SHORT_GARBAGE_WITNESS_TRIPLE_MAX_ALPHA  = 8
-# Vowel-run clause length, decoupled from FUSED_VOWEL_RUN_MIN so it can be tuned
-# without moving `fused_ratio` in the quality score on every line in the corpus.
-# 3 is the shipped behaviour. The trade at 4 is measured and asymmetric: `oueussd`
-# (`oueu`) stays convicted, `cuxoaid` (`oai`) escapes with no other clause
-# catching it, and the `Naiade` / `Beuern` / `Oueste` loan false positives stop
-# firing. Settled against gold (stage 10d, 2026-09-22): a global 4 is REJECTED --
-# errors 503 = 503, Clear-loss 38 = 38, fixes 2 / breaks 2, p = 1, Trash-recall
-# 34 -> 32/180. It buys nothing and costs recall; the D44 split below is the answer.
-SHORT_GARBAGE_WITNESS_VOWEL_RUN_MIN     = 3
-# (#30 D44) The vowel-run clause is a fact about CZECH phonotactics, not about
-# scanning: Czech has no triphthongs, so three vowels in a row is good evidence of
-# damage -- in Czech. German and French have them natively, which is why the clause
-# reached `Dauerleihe` (*aue*, permanent loan) and `FEUILLETON` (*eui*), both
-# scanned perfectly correctly.
-# @david-spacil, 2026-09-22: "For Czech, 3+ vowels in a row is a good rule -- Czech
-# has no triphthongs. For German and French it does damage. So either split by
-# language, or try 4+."
-# The split, not the blunting. Raising the threshold to 4 everywhere was measured
-# and is the worse trade: it releases `J. Vysoean` (*Vysočan*), `POSTKRANIAINY
-# SKELET`, `lenaye` and `noienm k.` -- all damage -- to spare two German words,
-# giving up 3.5 lines that currently agree with `Trash` per at-risk line spared
-# (stage 10b).
-# So the rule is: 3 vowels convict in every language EXCEPT these, and 4 convict
-# everywhere INCLUDING these. Four is not "never": a German line can be scanned
-# into `oueussd` as easily as a Czech one.
-# The language read is the RAW FastText label (`original_lang`), never the stored
-# `lang` column -- that one has been through remap_lang(), which rewrites any base
-# outside EXPECTED_LANGS + TRUSTED_FOREIGN_LANGS to Czech and would therefore
-# answer a phonotactic question with a policy default, in the direction that costs
-# most. Empty EXEMPT_LANGS restores a single global threshold.
-SHORT_GARBAGE_WITNESS_VOWEL_RUN_EXEMPT_LANGS = deu,fra
-SHORT_GARBAGE_WITNESS_VOWEL_RUN_MIN_EXEMPT   = 4
-
-# ── rule_short_garbage vocabulary signal (issue #30 D14) ────────────────────
-# The lexical half of the witness, and the only thing in this module that can
-# reach the phonotactically legal residue (`edelite`, `vfetennl k.`). Built from
-# the corpus's own token/document-frequency, NOT from an external dictionary --
-# the Czech ones are CC BY-NC-SA and would change this pipeline's output-licence
-# story. Build a table with:
-#     python tools/build_token_lexicon.py <DOC_LINE_CATEG dir> -o tools/gold/token_df.tsv
-# EMPTY PATH = inert. With no table the predicate is byte-identical to the
-# shape-only version, which is the shipped state -- and, per the note on
-# SHORT_GARBAGE_WITNESS_ENABLE above, the state that must not be combined with
-# an armed witness: 37,555 kept lines at risk without a table, 6,714 with the
-# 113,100-document one. No table ships in this repository; that one was built
-# on the cluster.
-SHORT_GARBAGE_LEXICON_PATH              =
-# A token must appear in at least this many DISTINCT documents to count as
-# attested. Document frequency, not line frequency: OCR noise repeats within the
-# scan that produced it and -- WITH ONE MEASURED EXCEPTION -- rarely across scans.
-# The exception is a pre-printed form: the same misread recurs once per document
-# and accrues document frequency like a word -- and `ppole` (`KULTURA: ppole`),
-# which reaches df 35 on the thin table and 229 at full scale, is NOT an example
-# of it: it is the standard abbreviation for `popelnicová pole` (@david-spacil,
-# 2026-09-19), so attesting it is correct. Raising this threshold does not reach
-# the templated-artefact class and nothing else does either; see the accepted
-# limit recorded on `_has_vocabulary_support` (#30 D40).
-# On the 822-document table (2026-09-17) the veto's effect is flat between 2 and
-# 10, and 2 is marginally best; 3 is kept as the shipped value because the
-# threshold should be set on a table built over BOTH FULL COLLECTIONS, which that
-# one is 0.7% of. That full table exists now (113,100 documents, 2026-09-18), and
-# the gold A/B of 2 against 3 (stage 05e) differs by one row, not significant
-# (p = 1) -- so 3 stays, on the fixture evidence. At 3 on the 822-document table
-# the CONVICT clause below misjudges 5 of 31 pinned vocabulary fixtures, which is
-# why it ships false.
-SHORT_GARBAGE_LEXICON_MIN_DF            = 3
-# (#30 D40) SHORT_GARBAGE_LEXICON_GEMINATE_RATIO and _GEMINATE_MAX_DF stood here
-# until 2026-09-22. They were the de-gemination guard: a pair of thresholds that
-# let the witness convict a doubled-initial token ALTHOUGH this table attested it,
-# fitted to eight tokens on an 822-document table. Removed, and the reason is
-# worth keeping where the keys were.
-# @david-spacil approved dropping it ("if the dictionary already covers all eight,
-# it looks redundant"), and the eight turned out to be FOUR real words against
-# four errors, not one against seven: `ppole` is an abbreviation (2026-09-19) and
-# `ssuti` / `ssutí` / `ssutě` are an old spelling of `suť` (2026-09-22). So the
-# empty frequency gap the ratio sat in had real language on BOTH sides of it, and
-# the cap -- an ABSOLUTE document count -- stopped separating anything at all once
-# the table grew 138x (07a: `ppole` 229, `ssuti` 195, `jjámy` 10). At full scale
-# the guard fired on ZERO of 42,853 witness-queue rows.
-# Removing it is behaviourally identical to the RATIO=0 arm, which was A/B-ed
-# against gold on 2026-09-19 and came back identical on all 2,064 scored rows.
-# (#30 D26) Feed the corpus lexicon to compute_valid_ratio as its `word_set`.
-# That function has always taken one and production has never passed one, so it
-# falls back to a shape test -- >=3 characters, >=70% alphabetic, nothing strange
-# -- under which `oueussd edelite sektlll` scores 1.00, a perfect "all valid
-# words". The value feeds compute_quality_score and every threshold below it.
-# SHIPS FALSE: arming it moves quality_score on every line in the corpus.
-# Known incomplete while off -- exact attestation only, so a damaged-but-readable
-# line like `1 fraament okraie` ("1 fragment okraje") scores 0 alongside real
-# garbage. Stage 07b was supposed to measure whether that gap costs anything
-# before a neighbour index is built into production.
-# IT DID NOT, AND THE REPORTED FIGURE IS VOID. 07b came back bit-identical on all
-# 2,064 gold rows with 0 discordant rows -- the same signature 07c produced, from
-# the same cause. `quality_word_set()` is a ZERO-ARGUMENT lru_cache, so it froze
-# the flag's value on its first call and the A/B's second arm was handed the first
-# arm's answer. Fixed 2026-09-20 by `_CACHES_FROM_FLAG` in override_constants();
-# 07b needs re-running before this constant's effect is known either way.
-# RE-RUN as 08d (2026-09-21), with the fix in: a decisive REJECT on gold -- 212
-# fixes against 540 breaks, Clear-loss 40 -> 180 (p ~ 7.8e-34), i.e. 13.8% of
-# all gold Clear destroyed. It stays false.
-QUALITY_VOCABULARY_ENABLE               = false
-# (#30 D27) Strip bullet and marker glyphs (♦ ✓ ■ • …) alongside punctuation. The
-# built table ends in `♦zkoumaná`, `✓stopy`, `•nevelká`: a marker fused to a real
-# word, which corrupts the lexicon at build time and hides the real word at
-# lookup time. Extends _STRIP_CHARS at its definition so the builder and the
-# predicate cannot drift. SHIPS FALSE: it changes tokenisation for every line.
-# Measured on gold as 08e (2026-09-21, 07c re-run once the flag could arm): a
-# genuine null -- 5 fixes / 5 breaks, p = 1. Nothing argues for turning it on.
-STRIP_SYMBOL_GLYPHS                     = false
-# When true, absence from the table becomes EVIDENCE rather than the presence of
-# a token becoming an exemption -- i.e. an unattested token convicts. This is the
-# only clause of the witness that can ADD a conviction, so it carries its own key
-# and ships false. "Unattested" is not "not a word": rare vocabulary, personal
-# names and a table built too narrowly all land here. Measured on gold as stage
-# 5c and REJECTED: +44 Trash catches for Clear-loss 42 -> 63
-# (docs/issue30/issue30_gold_ab_findings.md § 6).
-SHORT_GARBAGE_LEXICON_CONVICT           = false
 SYM_LET_DIG_NONTEXT         = true
 MOSTLY_READABLE_VALID_MIN   = 0.85
 SHORT_NOISY_QS_PENALTY      = 0.20

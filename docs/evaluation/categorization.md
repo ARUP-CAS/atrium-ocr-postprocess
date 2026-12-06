@@ -28,11 +28,11 @@ baseline ([atrium-project#67](https://github.com/ufal/atrium-project/issues/67))
 
 ## The data
 
-| Set                                    | What it is                                                                                           | Where                                                   |
-|----------------------------------------|------------------------------------------------------------------------------------------------------|---------------------------------------------------------|
-| Human gold set                         | 2,067 lines labelled by hand (2,064 scored rows in the sidecar); the adoption gate for a rule change | [`tools/gold/GOLD.md`](../../tools/gold/GOLD.md)        |
-| Annotators' decisions of the #30 round | the data providers' re-check of 508 lines, and 357 decisions on the census and the sample            | [`docs/issue30/`](../issue30/README.md)                 |
-| Both collections                       | 113,101 documents, 71.8 million lines (ARÚP and ARÚB), re-scored in memory for a corpus diff         | `tools/corpus_change.py`; the run `DOC_LINE_CATEG_1210` |
+| Set                                    | What it is                                                                                           | Where                                                                                                                  |
+|----------------------------------------|------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------|
+| Human gold set                         | 2,067 lines labelled by hand (2,064 scored rows in the sidecar); the adoption gate for a rule change | [`tools/gold/GOLD.md`](https://github.com/ufal/atrium-ocr-postprocess/blob/research/tools/gold/GOLD.md), on `research` |
+| Annotators' decisions of the #30 round | the data providers' re-check of 508 lines, and 357 decisions on the census and the sample            | [`docs/issue30/`](https://github.com/ufal/atrium-ocr-postprocess/blob/research/docs/issue30/README.md), on `research`  |
+| Both collections                       | 113,101 documents, 71.8 million lines (ARÚP and ARÚB), re-scored in memory for a corpus diff         | `tools/corpus_change.py`; the run `DOC_LINE_CATEG_1210`                                                                |
 
 ## Results that bear on using the categories
 
@@ -52,10 +52,10 @@ baseline ([atrium-project#67](https://github.com/ufal/atrium-project/issues/67))
 
 | Candidate                                                     | Measured on                          | Result                                                                    | Decision                              |
 |---------------------------------------------------------------|--------------------------------------|---------------------------------------------------------------------------|---------------------------------------|
-| The shape witness for `rule_short_garbage` (wired, ships off) | gold set; #30 annotations            | passes the adoption gate (gold errors 510 → 499, `Clear`-loss 38 = 38)    | held, to be decided with the floor    |
+| The shape witness for `rule_short_garbage` (on `research`)    | gold set; #30 annotations            | passes the adoption gate (gold errors 510 → 499, `Clear`-loss 38 = 38)    | held, to be decided with the floor    |
 | The witness floor                                             | both collections, blind annotation   | 25,448 lines moved: about 3,920 fixed against 13,509 broken               | rejected, 2026-10-05                  |
 | A real vocabulary in place of the shape-only word test        | gold set                             | 212 fixes against 540 breaks                                              | rejected                              |
-| Page-relative perplexity for one- and two-word lines          | —                                    | needs calibrating on a real ARÚP/ARÚB run first                           | off                                   |
+| Page-relative perplexity for one- and two-word lines          | —                                    | needs calibrating on a real ARÚP/ARÚB run first                           | never switched on; on `research`      |
 
 The full figures, with their dates and commits, are in
 [the decision record](../decisions/2026-10-categorization.md#gate-6-the-shape-witness-_has_shape_garbage_evidence).
@@ -72,7 +72,7 @@ readable ones down. The other three passes have not been measured on their own.
    [`tools/recategorize_from_csv.py`](../../tools/recategorize_from_csv.py), which calls the pipeline's own
    scoring function.
 2. Measure its reach and its effect over a corpus with `tools/corpus_change.py` (`reach`, then `recat` and
-   `diff`), and against the gold set.
+   `diff`), and against the gold set (on the `research` branch).
 3. See which rules a run actually reached with `tools/rule_coverage_report.py`.
 
 After the AMČR pilot, the known limits are measured this way before any of them is changed.

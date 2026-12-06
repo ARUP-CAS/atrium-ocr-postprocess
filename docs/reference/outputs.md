@@ -69,7 +69,6 @@ The key resulting output **columns** that depict the final classification and qu
 * `orig_lang_score` — original FastText confidence **before** remapping
 * `perplex` — the perplexity used for scoring: Qwen2.5-0.5B perplexity of the line, **capped at `SHORT_PPL_CAP` for one- and two-word lines**
 * `perplex_raw` — the model's own perplexity, uncapped (blank-equivalent to `perplex` except for those short lines)
-* `perplex_blend` — the page-relative perplexity, written only when the blend moved a value (`PAGE_PPL_BLEND_ENABLE`, off by default)
 * `caps_header` — **boolean**: all alphabetic words of the line are uppercase (typical of section headers)
 
 **Diagnostic flags.** Five boolean audit columns name the rule that decided the line (exactly one `True`, none for
@@ -151,7 +150,7 @@ the CSV columns of [Step 4.1](#step-41-per-line-categories), and match them as f
 | `upper`                                                                                                                                                                                                                                      | `upper_count`                                                                                                                        |
 | `repeated`                                                                                                                                                                                                                                   | `repeated_count`                                                                                                                     |
 | none                                                                                                                                                                                                                                         | `sym_count`: tokens with characters outside the allowed set, reported and not scored                                                 |
-| `original_text`, `split_ws`, `split_we`, `word_count`, `char_count`, `fused_words`, `weird_wx`, `vowel_ratio`, `rot_ratio`, `valid_word_ratio`, `structured`, `damaged`, `perplex_raw`, `perplex_blend`, `caps_header`, the diagnostic flags | none: CSV only                                                                                                                       |
+| `original_text`, `split_ws`, `split_we`, `word_count`, `char_count`, `fused_words`, `weird_wx`, `vowel_ratio`, `rot_ratio`, `valid_word_ratio`, `structured`, `damaged`, `perplex_raw`, `caps_header`, the diagnostic flags                  | none: CSV only                                                                                                                       |
 
 `/process` runs no document passes, so some of its categories differ from the CSV's on the same file; its `line`
 is the CSV's `line_num`: [The command line and the service](../usage.md#the-command-line-and-the-service).

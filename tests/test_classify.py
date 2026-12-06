@@ -87,7 +87,7 @@ def test_read_doc_line_csv_keeps_the_document_id_and_the_text_na_semantics(tmp_p
     assert list(read_doc_line_csv(na, "NA")["file"]) == ["NA"]
 
 
-@pytest.mark.parametrize("folder", ["data_samples/DOC_LINE_CATEG", "data_samples/DOC_LINE_CATEG_gpt"])
+@pytest.mark.parametrize("folder", ["data_samples/DOC_LINE_CATEG"])
 def test_read_doc_line_csv_is_byte_identical_on_the_samples(folder):
     """The committed categorized samples round-trip exactly as the old inline read did."""
     from pathlib import Path

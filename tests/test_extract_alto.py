@@ -36,9 +36,8 @@ def test_dehyphenate_typographical_hyphen_variants():
 # Ported from tests/test_extract_json.py, which had the only copy of this test even
 # though all four extract_*.py stages run the IDENTICAL production pattern
 # (pages_and_content_from_text -> write_document_block with merge_blocks={"pages"} +
-# set_blocks={"content"}). This file and test_extract_llm_alto.py had zero
-# document_json references, so the alto-tools and GLM paths' accretion was covered by
-# nothing at all \u2014 the uneven coverage that let J1/D2 through elsewhere.
+# set_blocks={"content"}). This file had zero document_json references, so the
+# alto-tools path's accretion was covered by nothing at all \u2014 the uneven coverage that let J1/D2 through elsewhere.
 
 
 def test_accretion_preserves_unrelated_metadata_and_co_owned_fields(tmp_path):

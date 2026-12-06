@@ -48,7 +48,7 @@ from tests.calibration_fixtures import (  # noqa: E402
     TRASH_INVERTED,
     VOCABULARY_SHORT,
 )
-from text_util import _has_shape_garbage_evidence, _has_strong_garbage_evidence, pre_filter_line  # noqa: E402
+from text_util import _has_strong_garbage_evidence, override_constants, pre_filter_line  # noqa: E402
 
 _EXPECTED, _KNOWN = _load_lang_config(str(_ROOT / "setup" / "config.txt"))
 
@@ -265,8 +265,8 @@ def test_notation_is_convicted_by_hard_sweep_when_language_also_fails():
     exemption on its own.
     """
     for text in ("II/C", "1 ks", "Reg.Bez.Aussig."):
-        assert (
-            LC.score_line(
+        with override_constants({"SHORT_PPL_CAP": float("inf")}, modules=(LC,)):  # the cap lifted
+            reason = LC.score_line(
                 text_content=text,
                 original_text=text,
                 original_lang="ces_Latn",
@@ -274,10 +274,8 @@ def test_notation_is_convicted_by_hard_sweep_when_language_also_fails():
                 perplexity=6.0e7,
                 known_lang_bases=_KNOWN,
                 expected_langs=_EXPECTED,
-                apply_short_cap=False,
             )["reason"]
-            == "trash_hard_sweep"
-        ), text
+        assert reason == "trash_hard_sweep", text
 
 
 def test_notation_survives_perplexity_when_language_is_placed():
@@ -289,16 +287,16 @@ def test_notation_survives_perplexity_when_language_is_placed():
     correct; without the exemption that number alone would convict it.
     """
     for text in ("II/C", "1 ks", "Reg.Bez.Aussig."):
-        categ = LC.score_line(
-            text_content=text,
-            original_text=text,
-            original_lang="ces_Latn",
-            original_lang_score=0.60,  # above HARD_SWEEP_LANG_MAX
-            perplexity=6.0e7,
-            known_lang_bases=_KNOWN,
-            expected_langs=_EXPECTED,
-            apply_short_cap=False,
-        )["categ"]
+        with override_constants({"SHORT_PPL_CAP": float("inf")}, modules=(LC,)):  # the cap lifted
+            categ = LC.score_line(
+                text_content=text,
+                original_text=text,
+                original_lang="ces_Latn",
+                original_lang_score=0.60,  # above HARD_SWEEP_LANG_MAX
+                perplexity=6.0e7,
+                known_lang_bases=_KNOWN,
+                expected_langs=_EXPECTED,
+            )["categ"]
         assert categ != "Trash", f"{text} was convicted on perplexity alone"
 
 
@@ -407,73 +405,3 @@ def test_strong_evidence_is_also_false_on_the_garbage_it_should_catch():
         weird_ratio=sig["word_weird"],
         is_upright_czech=sig["is_upright_czech"],
     ), note
-
-
-def _second_witness(text, ppl, ls, lang):
-    """The disjunction the short-line garbage route will evaluate (issue #30).
-
-    Exactly `_has_strong_garbage_evidence(...) or _has_shape_garbage_evidence(...)`,
-    on the signal vector `classify_TEXT.score_line` produces for the line. Kept
-    here rather than in the module under test because the left operand needs the
-    full production vector, which is what this file already builds.
-    """
-    sig = LC.score_line(
-        text_content=text,
-        original_text=text,
-        original_lang=lang,
-        original_lang_score=ls,
-        perplexity=ppl,
-        known_lang_bases=_KNOWN,
-        expected_langs=_EXPECTED,
-    )
-    strong = _has_strong_garbage_evidence(
-        text,
-        valid_word_ratio=sig["valid_word_ratio"],
-        lang_score=sig["trust_lang_score"],
-        orig_lang_score=ls,
-        gibberish_present=(sig["gibberish"] + sig["weird_wx"]) > 0,
-        garbage_density=sig["garbage_density"],
-        weird_ratio=sig["word_weird"],
-        is_upright_czech=sig["is_upright_czech"],
-    )
-    return strong or _has_shape_garbage_evidence(text)
-
-
-def test_the_disjunction_the_gate_will_evaluate_separates_the_population():
-    """Composition test for the issue #30 second witness, on production vectors.
-
-    `_has_shape_garbage_evidence()` is read by the short-line garbage route as a
-    second disjunct beside `_has_strong_garbage_evidence()` (gate 6, #30 D15),
-    behind `SHORT_GARBAGE_WITNESS_ENABLE` which is still off by default. This
-    pins the composed expression on the same signal vectors production computes,
-    independently of the flag — so the condition stays tested whether or not the
-    call site is currently live. The call site itself is covered by
-    tests/test_short_garbage_witness_wiring.py.
-
-    Both halves matter and neither is redundant:
-
-      * the strong predicate is False on ALL of these lines, garbage included
-        (test_strong_evidence_is_false_on_the_entire_disputed_population), so
-        the disjunction is carried entirely by the shape witness here;
-      * the shape witness is False on all the vocabulary, so it cannot recover
-        the rule by convicting everything.
-
-    The residue is asserted as part of the contract rather than left out:
-    `edelite` is garbage that neither witness reaches, and pretending otherwise
-    is what a lexicon-free approach would have to do.
-    """
-    garbage = [("oueussd", 850.00, 0.9163, "ces_Latn"), ("sektlll", 850.00, 0.60, "ces_Latn")]
-    for text, ppl, ls, lang in garbage:
-        assert _second_witness(text, ppl, ls, lang), f"{text!r}: garbage must have a second witness"
-
-    for row in VOCABULARY_SHORT:
-        text, ppl, ls, lang, _exp, note = _row_values(row)
-        assert not _second_witness(text, ppl, ls, lang), f"{note}: vocabulary must not"
-
-    for row in NOTATION_SHORT:
-        text, ppl, ls, lang, _exp, note = _row_values(row)
-        assert not _second_witness(text, ppl, ls, lang), f"{note}: notation must not"
-
-    assert not _second_witness("edelite", 850.00, 0.60, "ces_Latn"), (
-        "the phonotactically legal residue is out of reach by construction — issue #30 D14"
-    )

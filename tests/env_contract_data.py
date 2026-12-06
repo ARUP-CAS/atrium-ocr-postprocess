@@ -8,13 +8,12 @@ design. See the canonical test's module docstring for the full rationale.
 from __future__ import annotations
 
 # Read by shipped code but deliberately absent from .env.example, each with a
-# reason. The first four are read by batch/tools-layer scripts the api entrypoint
+# reason. The first three are read by batch-layer scripts the api entrypoint
 # (service/text_api.py -> text_inference, utils, document_hook) never imports;
 # PARADATA_DIR is read in document_hook, but only by the batch stages' main().
 NOT_PUBLISHED: dict[str, str] = {
     "DOCUMENT_SOURCE_ORIGIN": "batch-pipeline knob read by page_split.py and text_split.py; the service reads only "
     "[DOCUMENT].SOURCE_ORIGIN(_BY_KIND) from setup/config.txt, never this variable",
-    "KOREKTOR_URL": "read only by tools/quality_model/correct.py, a batch/tools-layer script; not reachable from the service entrypoint",
     "LANGID_TEXT_DIR": "batch-pipeline knob read by classify_TEXT.py and run_pipeline.py; not reachable from the service entrypoint",
     "MAX_WORKERS": "batch-pipeline knob read by extract_ALTO_2_TXT.py and extract_JSON_2_TXT.py; not reachable from the service entrypoint",
     "PARADATA_DIR": "set by run_pipeline.py for the stages it starts (from --paradata-dir / [PIPELINE].PARADATA_DIR) "
@@ -38,9 +37,6 @@ NOT_PUBLISHED: dict[str, str] = {
     # before this entry was added -- see that file's module docstring.
     "ATRIUM_TEXT_UTILS_*": "algorithmic scoring constant tuned via setup/config.txt, not a deployment-varying knob (atrium-project#60/#53)",
     "ATRIUM_CLASSIFY_*": "algorithmic scoring constant tuned via setup/config.txt, not a deployment-varying knob (atrium-project#60/#53)",
-    "DECISION_*": "defaults of the offline decision-model CLI (decision_client.py, vendored from page-classification; "
-    "tools/decide_lines.py --decide; #10): DECISION_MODEL_URL, DECISION_MODEL_NAME, DECISION_TIMEOUT_S. Not a "
-    "service setting; the server's address stays out of the repository",
 }
 
 # In .env.example but read by no Python in this repo — each with a reason.

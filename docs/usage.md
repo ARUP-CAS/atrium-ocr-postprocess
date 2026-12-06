@@ -16,8 +16,7 @@ On this page: [Set up the environment](#set-up-the-environment) ·
 [Step 4.2: aggregate page statistics](#step-42-aggregate-page-statistics) ·
 [A file that cannot be read](#a-file-that-cannot-be-read) ·
 [Call the service instead](#call-the-service-instead) ·
-[The command line and the service](#the-command-line-and-the-service) ·
-[Ask a decision model about lines](#ask-a-decision-model-about-lines-toolsdecide_linespy)
+[The command line and the service](#the-command-line-and-the-service)
 
 ## Set up the environment
 
@@ -165,7 +164,7 @@ intermediate file formats produced, and the components every stage used, with th
 
 ```bash
 python3 run_pipeline.py                      # all settings from config.txt
-python3 run_pipeline.py --method glm         # override just the extraction backend
+python3 run_pipeline.py --method alto-tools  # override just the extraction backend
 python3 run_pipeline.py --method json-keys --input-dir data_samples/JSON   # generic OCR JSON
 python3 run_pipeline.py --method text-lines  # PDF/DOCX/TXT/... from [PIPELINE].INPUT_DIR_TEXT
 python3 run_pipeline.py --skip-split         # PAGE_ALTO already populated
@@ -177,7 +176,7 @@ python3 run_pipeline.py --dry-run            # print the resolved plan, run noth
 **CLI flag > config value > built-in default**. Point at a different config with `--config`
 or the `LANGID_CONFIG` environment variable.
 * **Extraction method:** `[PIPELINE] METHOD` selects the **Step 3** backend —
-`alto-tools`, `layoutreader` (**default**), or `glm` for ALTO XML; `json-keys` for generic OCR
+`alto-tools` or `layoutreader` (**default**) for ALTO XML; `json-keys` for generic OCR
 JSON; `text-lines` for every other text-bearing format. The method also selects the
 Step 1/2 scripts for its input format. The choice shows in the merged component list: a
 LayoutReader run lists LayoutLMv3 (**CC BY-NC-SA 4.0**) besides the FastText weights
@@ -426,7 +425,6 @@ Choose the method by the input and by the hardware you have:
 |----------------------------|---------------------------|-----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **LayoutReader** (default) | Multi-column layouts      | **GPU**         | Reconstructs natural reading order and handles hyphenated words.                                                                                         |
 | **alto-tools**             | Fast, large-scale batches | **CPU**         | High speed, low memory usage for raw content overview.                                                                                                   |
-| **GLM** (LLM-based)        | Degraded or complex scans | **GPU** (48GB+) | Generative OCR directly from images; patches transcription errors.                                                                                       |
 | **json-keys**              | Generic OCR-engine JSON   | **CPU**         | Schema-agnostic text-key walk; Azure/Textract-style page detection.                                                                                      |
 | **text-lines**             | Any other text file       | **CPU**         | PDF/DOCX/ODT/XLSX/PPTX/EPUB/RTF/HTML/hOCR/PAGE/TEI/ABBYY/DjVu/Tesseract/CSV/MD/SRT/EML/TXT, compressed or zipped → pages × lines, recognised by content. |
 
@@ -484,39 +482,11 @@ PAGE_TXT/
 └── ...
 ```
 
-### GLM method
-
-> [!WARNING]
-> The method is GPU-bound, slower than the LayoutReader method, and requires a `gpuram48G` card.
-
-```
-python3 extract_LLM_ALTO_2_TXT.py
-```
-
-Uses the GLM-4v-9b multimodal large language model (https://huggingface.co/THUDM/glm-4v-9b) to perform generative OCR directly from
-page images, prompted as `Transcribe all text on this page exactly as it appears`. The script
-trims whitespace and resizes high-resolution images to fit model constraints.
-
-> [!NOTE]
-> This method is significantly slower than parsing XML but often yields higher quality text for complex
-> layouts or degraded scans. It patches the transformers configuration to run the GLM-4v architecture.
-
-Example of per-page text files: [PAGE_TXT_LLM](../data_samples/PAGE_TXT_LLM) .
-
-```
-PAGE_TXT_LLM/
-├── <file1>
-├── <file2>
-│   ├── <file2>-<page>.txt
-│   └── ...
-└── ...
-```
-
 ### json-keys method (generic JSON)
 
 > [!NOTE]
 > Use this method with the [Generic JSON input](#generic-json-input) split from Step 1 —
-> the other three methods above all consume ALTO XML instead.
+> the two methods above consume ALTO XML instead.
 
 ```
 python3 extract_JSON_2_TXT.py
@@ -649,8 +619,7 @@ The columns, the diagnostic flags and what they mean are in
 [the output reference](reference/outputs.md#step-41-per-line-categories); the rules behind `categ` in
 [How a line is categorised](categorization_logic.md).
 
-Example of per-document CSV files: [DOC_LINE_CATEG](../data_samples/DOC_LINE_CATEG) by Qwen2.5-0.5B
-and [DOC_LINE_CATEG_gpt](../data_samples/DOC_LINE_CATEG_gpt) by distilgpt2.
+Example of per-document CSV files: [DOC_LINE_CATEG](../data_samples/DOC_LINE_CATEG) by Qwen2.5-0.5B.
 
 ```
 DOC_LINE_CATEG/
@@ -676,19 +645,10 @@ python3 aggregate_STAT.py
 
 The page-level schema is in [the output reference](reference/outputs.md#step-42-page-statistics).
 
-To aggregate a whole collection again from its classified line tables, with the category ratios, use
-`tools/page_stats_rerun.sh`. It is a SLURM job that writes next to the old outputs, never over them.
-`tools/page_stats_check.py` then compares the two and writes a report: the pages in each, every old column, the
-ratios, the per-document files and the run's skips.
-
 Totals are integers and the category ratios are rounded to 4 decimal places; the averages are written as
 computed, unrounded.
 
-* *Examples*: [arup_page_stats_SHORT.csv](../data_samples/arup_page_stats_SHORT.csv), [arub_page_stats_SHORT.csv](../data_samples/arub_page_stats_SHORT.csv)
-  (excerpts of an older run, without the category ratios; see [data_samples](../data_samples/README.md))
-
-Example of per-document aggregate CSV files: [DOC_LINE_STATS](../data_samples/DOC_LINE_STATS) by Qwen2.5-0.5B
-and [DOC_LINE_STATS_gpt](../data_samples/DOC_LINE_STATS_gpt) by distilgpt2:
+Example of per-document aggregate CSV files: [DOC_LINE_STATS](../data_samples/DOC_LINE_STATS) by Qwen2.5-0.5B:
 
 ```
 DOC_LINE_STATS/
@@ -698,7 +658,7 @@ DOC_LINE_STATS/
 ```
 
 This is the end of the batch pipeline. The page statistics show, page by page, how many lines are **Clear**,
-**Noisy** and **Trash** ([arup_page_stats_SHORT.csv](../data_samples/arup_page_stats_SHORT.csv) is an example). A
+**Noisy** and **Trash** ([DOC_LINE_STATS](../data_samples/DOC_LINE_STATS) has examples). A
 page with mostly **Clear** lines is ready for further processing. A page without **Clear** lines and with many
 **Trash** lines may be handwriting, or a poor scan: a basis for choosing pages for manual correction or a later
 re-recognition campaign. No stage of this tool re-reads a page.
@@ -756,7 +716,7 @@ perplexity model. [tests/test_build_record.py](../tests/test_build_record.py) bu
 |-------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | How much per run                                            | folders of documents                                                                                                                                                                                                             | one page or document per request                                                                              | the service is stateless                                                                                                                                                           |
 | ALTO XML of several pages                                   | split into pages (`page_split.py`)                                                                                                                                                                                               | classified as one flattened page; with a record sent or `include_record`, refused: 422 `unattributable_pages` | the service cannot say which page a line came from, and writes nothing it cannot attribute                                                                                         |
-| ALTO reading order                                          | `--method layoutreader` (default), `alto-tools` or `glm`                                                                                                                                                                         | `reading_order=layoutreader` (default) or `alto`; `alto` gives the lines of `alto-tools`                      | GLM needs about 48 GB of GPU memory                                                                                                                                                |
+| ALTO reading order                                          | `--method layoutreader` (default) or `alto-tools`                                                                                                                                                                                | `reading_order=layoutreader` (default) or `alto`; `alto` gives the lines of `alto-tools`                      | GLM needs about 48 GB of GPU memory                                                                                                                                                |
 | Plain text                                                  | a form feed starts a page (`text_split.py`)                                                                                                                                                                                      | the same pages                                                                                                |                                                                                                                                                                                    |
 | OCR JSON of several pages                                   | pages by `page_split.py`                                                                                                                                                                                                         | the same pages                                                                                                |                                                                                                                                                                                    |
 | Other text-bearing files                                    | `--method text-lines`                                                                                                                                                                                                            | `task_type=document`                                                                                          |                                                                                                                                                                                    |
@@ -773,7 +733,6 @@ perplexity model. [tests/test_build_record.py](../tests/test_build_record.py) bu
 | LayoutReader windows                                        | `[EXTRACT] LR_CHUNK_SIZE`, `LR_MIN_CHUNK_SIZE` (350, 50)                                                                                                                                                                         | the `LR_CHUNK_SIZE`, `LR_MIN_CHUNK_SIZE` environment settings (350, 50)                                       | set per deployment                                                                                                                                                                 |
 | The perplexity model                                        | `[CLASSIFY] MODEL_NAME`                                                                                                                                                                                                          | `GPT2_MODEL_NAME`, else `[CLASSIFY] MODEL_NAME`                                                               |                                                                                                                                                                                    |
 | Perplexity batch                                            | `[CLASSIFY] BATCH_SIZE` (128 lines)                                                                                                                                                                                              | `PPL_BATCH_LINES` (32 lines)                                                                                  | a dedicated GPU against one shared with page-classification                                                                                                                        |
-| Page-relative perplexity blend                              | `[CLASSIFY] PAGE_PPL_BLEND_ENABLE` (off)                                                                                                                                                                                         | not applied                                                                                                   | it needs the whole page's lines; off by default                                                                                                                                    |
 | Where the input came from                                   | `--source-origin`, else `DOCUMENT_SOURCE_ORIGIN`, else `[DOCUMENT] SOURCE_ORIGIN`                                                                                                                                                | `[DOCUMENT] SOURCE_ORIGIN` only                                                                               | a batch names its collection's origin                                                                                                                                              |
 | One page per document                                       | `extract_JSON_2_TXT.py --force-single-page`                                                                                                                                                                                      | none                                                                                                          | a batch option for legacy collections                                                                                                                                              |
 | The page of an upload                                       | the file's own page number                                                                                                                                                                                                       | `page`, the record's key for a one-page upload                                                                |                                                                                                                                                                                    |
@@ -792,136 +751,6 @@ previous one. It also writes one where the next line starts more than one line h
 (empty, or only spaces, control
 characters or zero-width spaces), such as an empty paragraph of a DOCX; both sides keep those only with
 `[TEXT_INGEST] KEEP_BLANK_LINES = true`.
-## Ask a decision model about lines: `tools/decide_lines.py`
 
-Parked during the AMČR pilot: not part of the pipeline or the service.
-
-An offline research tool. It has no service counterpart. It changes no category, record, rule or default: its answers
-go to files of their own. It reads either the per-line CSVs of [Step 4.1](#step-41-classify-lines) (`--input`) or
-records 2.0 (`--records`), and scores every line again with the pipeline's scorer (`classify_TEXT.score_line`).
-
-* **A CSV** keeps the scorer's model-derived inputs (FastText's label and score, the perplexity), so its rows are
-  re-scored from them, as the offline re-scorer does.
-* **A record** keeps only `categ`, `quality_score` and `lang`, so its lines are scored the way the record builder
-  scored them: the pre-filter, FastText and the perplexity model of the service (loaded once, so `--records` runs
-  with `--workers 1`), the scorer, and the record's document passes, run again for the flags that say which pass
-  changed a line. Every line with text is scored, whatever its text source; a block scored as one unit
-  (`unit: "block"`) is not a line and is never asked.
-
-Lines the pre-filter settles (`Empty`, `Non-text`) are skipped. Without `--decide` it calls no model. It tags the lines
-the rules are least sure of (the figures are those of the shipped `setup/config.txt`):
-
-| Tag | The line                                                                                                                                                                              |
-|-----|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| S1  | has at most 3 words (`ISOLATED_CHAR_MIN_TOKENS`) and no Czech diacritics, and is stored `Clear` or `Noisy`                                                                            |
-| S2  | fired a late gate ([9a–9f](reference/categorization_rules.md)), and its own verdict is not `Trash`                                                                                    |
-| S3  | has a score, before it is clamped into its band, within `--margin` of 0.55 (`CATEG_TRASH_SCORE_MAX`), or a `valid_word_ratio` within `--margin` of 0.85 (`MOSTLY_READABLE_VALID_MIN`) |
-| S4  | is neither Czech nor Slovak to FastText, at an `orig_lang_score` of at least `--foreign-min`, and is stored `Noisy`                                                                   |
-| S5  | was changed by a document pass (`pp_dedup`, `pp_surrounded_trash`, `pp_inverted_run`, `pp_page_context`)                                                                              |
-
-"Stored" is the category in the CSV or the record; "its own verdict" is the new score's, before any document pass. A
-line whose category after the passes differs from the stored one is counted as drift: the input was written by other
-code, constants or model numbers than the run's.
-
-```bash
-python3 tools/decide_lines.py --input data_samples/DOC_LINE_CATEG --out-dir /tmp/select
-python3 tools/decide_lines.py --records data_samples/RECORD --out-dir /tmp/select-records
-python3 tools/decide_lines.py --input <DOC_LINE_CATEG dir> --gold tools/gold/sidecars/issue30_gold_2067.csv \
-    --out-dir <dir> --workers 8
-```
-
-It writes to `--out-dir`. `DOC_LINE_DECIDE_SELECT.csv` has one row per tagged line: its key, tags, stored and new
-category, the cascade's reason, the scores, the language, the late gates that fired, the document-pass flags and the
-text. `decide_lines_counts.json` has the lines of each tag, the overlaps, the drift and the block units, and names the
-constants file and the gold sidecar by file name and SHA-512. With `--gold`, only the gold documents and lines are read
-(keyed `file`, `page_num`, `line_num`, which a record of the batch path keeps as its `page` and `line`), and each tag's
-stored categories are compared with `gold_categ`. The run's paradata go to `paradata/`.
-
-**`--decide`** asks a decision model at `POST /v1/systemone` on `--url`, through
-[decision_client.py](../decision_client.py) (vendored from page-classification). The model gets the text only: the
-line, its uncorrected text when that differs, up to two non-empty lines before and after it on the same page, and
-FastText's raw label. No rule signal is sent. Every line asked (all scored lines, or those `--gold`, `--tags-only`
-and `--sample-rate` leave) gets the questions of [decisions/line_quality.v2.json](../decisions/line_quality.v2.json):
-
-* ten yes/no degradation factors, each a reader's view of what a rule detector measures: stray symbols, digits in
-  words, repeated characters, too few vowels, letter strings that are not words, misplaced capitals, misread letters,
-  split or merged words, letter shapes no word uses (`f_inverted_letters`, what an upside-down or mirrored line
-  gives), nearly every letter wrong (`f_script_misread`, what handwriting read as print gives);
-* `f_foreign`: another language than Czech or Slovak, context for S4 rather than damage;
-* a score from 0 (garbage) to 4 (clean).
-
-Every question is about the text. The page's orientation and its script are its form, read from the image by
-atrium-page-classification; the two symptom factors name a pattern in the text and assert nothing about the page.
-
-A line tagged S1–S5 is also asked, in the same request, the category choice of
-[decisions/line_category.v1.json](../decisions/line_category.v1.json): `Clear`, `Noisy`, `Trash` or `Non-text`, with
-their definitions from `atrium_vocab.py`. Both files are written from the code by
-`python3 tools/decide_lines.py --write-question-sets`, in the layout of
-[decisions/question_set.schema.json](../decisions/question_set.schema.json), each with the SHA-512 digest of the
-request it sends.
-
-```bash
-export DECISION_MODEL_URL=<server>
-python3 tools/decide_lines.py --input data_samples/DOC_LINE_CATEG --out-dir /tmp/decide \
-    --decide --model <model> --served-on ufal-endpoint
-```
-
-| Option                          | Default                                     | What it does                                                                                                                                   |
-|---------------------------------|---------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------|
-| `--input`, `--records`          | one of them                                 | a `DOC_LINE_CATEG` folder or one CSV, or a folder of records 2.0 (`*.json`) or one record (`--recursive` takes subfolders too)                 |
-| `--out-dir`                     | required                                    | where the outputs go                                                                                                                           |
-| `--config`                      | `LANGID_CONFIG`, else `setup/config.txt`    | the constants and languages of the new score, the file the batch stages and the service read                                                   |
-| `--gold`                        | none                                        | a gold sidecar (`file,page_num,line_num,gold_categ`): only its lines                                                                           |
-| `--margin`, `--foreign-min`     | 0.05, 0.85                                  | S3 and S4                                                                                                                                      |
-| `--workers`                     | 1                                           | CSVs scored in parallel, without `--decide` only; `--records` runs with 1                                                                      |
-| `--limit-docs`                  | every document                              | the first N documents                                                                                                                          |
-| `--tags-only`                   | off                                         | `--decide`: only the S1–S5 lines                                                                                                               |
-| `--sample-rate`, `--seed`       | every line, 420                             | `--decide`: a share in (0, 1] of the lines otherwise asked, by a hash of the seed and the line's key (a `sampled` note in `limits`)            |
-| `--accept-at`, `--review-below` | none                                        | `--decide`: the table's category `lane`, by its confidence (below)                                                                             |
-| `--resume`                      | off                                         | `--decide`: continue `--out-dir`, asking only the documents that have no answers yet; without it, an earlier run there stops the run           |
-| `--url`, `--model`              | `DECISION_MODEL_URL`, `DECISION_MODEL_NAME` | `--decide`: the server and the model; both are needed                                                                                          |
-| `--model-revision`              | empty                                       | the served build or Hugging Face revision, for the paradata                                                                                    |
-| `--served-on`                   | `local` for a loopback URL, else `other`    | `cluster-job`, `ufal-endpoint`, `local` or `other`: where the lines went, in the summary instead of the URL                                    |
-| `--timeout`, `--retries`        | `DECISION_TIMEOUT_S`, else 60; 2            | seconds per request; repeats of a request the server answered with 429 or 5xx, or could not be reached                                         |
-| `--no-proxy`                    | off                                         | ignore the proxy environment variables                                                                                                         |
-
-**The lane.** With `--accept-at` and `--review-below`, the category's confidence puts each asked line of the table in
-a lane: `accept` at or above `--accept-at`, `review` below `--review-below`, `escalate` in between. Give both or
-neither, each in [0, 1], and `--review-below` no higher than `--accept-at`. Otherwise the run stops before the first
-request (exit status 2). Set them on development data, for one model revision and one wording of the questions. They
-are recorded in the paradata, and the answers do not depend on them.
-
-The outputs of `--decide`, in `--out-dir`:
-
-* `line_quality.v2.line.answers.jsonl` and `line_category.v1.line.answers.jsonl`: one line per document, in the
-  format of [decisions/answers.schema.json](../decisions/answers.schema.json). A line names the document by its
-  `doc_id` (and the original's file name and SHA-512 when the record carries them) and each answered line by the
-  record's key,
-  `page` and `line`, with its S1–S5 tags (`selected_by`) and the model's probabilities: for each yes/no question the
-  probability of yes, for the score each level's and the expected one, for the category each option's and the most
-  probable one. It holds nothing about the run: no model, server, status, latency or path.
-* `DOC_LINE_DECIDE.csv`: the evaluation view, one row per line asked. It holds the key, the tags, the stored, new and
-  gold categories, the rules' raw score, the rules' view of each factor (`R_*`), the model's probability of each
-  (`P_*`), the expected score `E_quality` and `quality` (`E_quality` / 4), `damage_index` (the mean probability of the
-  ten factors), the category with its probabilities, `confidence` and `lane`, and the text.
-* `DOC_LINE_DECIDE.summary.json`: each factor's agreement with the rules' view (not with gold); the score against
-  `gold_categ` beside the rules' raw score (Spearman, AUC); per tag, how often the category agrees with the stored
-  one, with the gold lines it fixed and broke (McNemar's exact test); and this run's requests: where they were
-  served (`--served-on`), their statuses, the latency, the input tokens, and the documents answered, resumed and
-  failed.
-* `paradata/<YYMMDD-HHmmss>_ocr-postprocess.json`: the run, as
-  [atrium-project#84](https://github.com/ufal/atrium-project/issues/84) decisions 1, 2 and 4 set it. `config` holds
-  only what shaped the answers: the model and its revision, and on `--records` the perplexity model that scored the
-  lines (`model_name`, as `classify_TEXT.py` records it); `parameters` the two sets, the margins, the sampling, the
-  lanes and the selection rule with its statement, so a line without an answer reads as not selected, not as a gap;
-  `limits` the `--sample-rate` draw (`sampled`); `inputs` and `outputs` name every file read and written (the
-  question sets, the constants file, the CSVs or records, the gold sidecar; the answers, the table and the summary)
-  by file name and SHA-512. It lists the `decision_model` component, and on `--records` FastText and the perplexity
-  model ([the components a run lists](reference/paradata.md#the-components-a-run-lists)). The URL is recorded
-  nowhere.
-
-A document whose requests do not all succeed, or a record that is not 2.0, gets no answers and no table rows. It is
-listed among the paradata's skipped files, the run goes on, and it exits 1 at the end; `--resume` asks only the
-documents still missing. Exit status 2 is a wrong option or an input without CSVs or records. The three sample
-documents are public; which archive text may go to which server is not settled
-([atrium-project#83](https://github.com/ufal/atrium-project/issues/83)).
+The decision-model line tool (`tools/decide_lines.py`), parked during the AMČR pilot, is on the
+[`research` branch](https://github.com/ufal/atrium-ocr-postprocess/blob/research/docs/usage.md#ask-a-decision-model-about-lines-toolsdecide_linespy).

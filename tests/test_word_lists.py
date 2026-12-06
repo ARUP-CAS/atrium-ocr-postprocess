@@ -9,13 +9,10 @@ Every word list this repository carried was CLOSED-class: Czech function words,
 units, academic titles, catalogue markers. The OPEN-class vocabulary this issue
 keeps mis-convicting — `Dauerleihe`, `Kaukasus`, `Schuhleistenkeilbruchstueck`,
 `ssuti`, `ppole`, the Latin taxonomy — lived only in fixtures in this directory,
-where no archivist will ever find it. And the one mechanism meant to cover
-open-class words, `SHORT_GARBAGE_LEXICON_PATH`, ships EMPTY with no frequency
-table anywhere in the repository. So the shipped configuration had no open-class
-protection at all. The file's `[allowed]` section is where that layer goes, not a
-duplicate of an existing one. Since 2026-10-01 it ships @david-spacil's reviewed
-entries (Q5a), and an entry reaches the quality score and -- Q5b, answered yes the
-same day -- the witness's shape tests.
+where no archivist will ever find it. So the shipped configuration had no
+open-class protection at all. The file's `[allowed]` section is where that layer
+goes, not a duplicate of an existing one. Since 2026-10-01 it ships @david-spacil's
+reviewed entries (Q5a), and an entry reaches the quality score.
 
 WHAT IS PINNED HERE. Mostly that the migration is a NO-OP: each list read from
 the file must equal the literal that was compiled into `text_util.py` before it.
@@ -182,8 +179,7 @@ def test_the_shipped_file_documents_every_section_it_defines():
 # [allowed] — the quality-score effect (#30)
 # ---------------------------------------------------------------------------
 #
-# A listed token contributes nothing to the quality score (below) and is never
-# evidence of damage to the shape witness (the Q5b section after it).
+# A listed token contributes nothing to the quality score (below).
 
 
 def _armed(tmp_path, *tokens):
@@ -199,20 +195,6 @@ def test_only_reviewed_words_are_allowed_in_the_shipped_configuration():
         assert tu._is_allowed_token(token) is True
     for token in ("oueussd", "vfetennl", "Bauerleihe", "beuern", "Schuhleistenkeilbruchstueck"):
         assert tu._is_allowed_token(token) is False
-
-
-def test_the_shipped_list_reaches_the_witness():
-    """Q5a + Q5b at the shipped configuration: what the list was switched on for."""
-    for text, lang in (
-        ("ssuti", None),
-        ("Dauerleihe", "ces_Latn"),
-        ("Kaukasus", None),
-        ("Triticum monococcum", None),
-        ("Hallstatthaus", None),
-    ):
-        assert tu.shape_garbage_clauses(text, lang) == [], text
-    # The entries left out on review are still read.
-    assert tu.shape_garbage_clauses("Bauerleihe", "ces_Latn") == ["vowel_run"]
 
 
 def test_a_listed_token_stops_counting_in_all_four_score_components(tmp_path):
@@ -270,44 +252,6 @@ def test_matching_is_case_folded_but_does_not_fold_diacritics(tmp_path):
         assert tu._is_allowed_token("JÁMA") is True
         assert tu._is_allowed_token("Jáma") is True
         assert tu._is_allowed_token("jama") is False
-
-
-# ---------------------------------------------------------------------------
-# [allowed] — the shape witness (#30 Q5b)
-# ---------------------------------------------------------------------------
-#
-# @david-spacil, 2026-10-01, for himself and @DanaKriv: "yes, listed means never
-# evidence of damage". Before the answer, `ssuti vfetennl` went to `Trash` on
-# `ssuti`'s doubled first letter with `ssuti` listed (AT1, probed 2026-09-22).
-
-
-@pytest.mark.parametrize(
-    "token,clause",
-    [("ssuti", "initial_geminate"), ("Dauerleihe", "vowel_run"), ("Kaukasus", "low_variety")],
-)
-def test_a_listed_word_is_never_evidence_of_damage(tmp_path, without_allowed_words, token, clause):
-    assert clause in tu.shape_garbage_clauses(token), "premise: convicted before listing"
-    with _armed(tmp_path, token.lower()):
-        assert tu.shape_garbage_clauses(token) == []
-
-
-def test_a_listed_word_does_not_shield_the_rest_of_the_line(tmp_path):
-    """Veto only: the listed word stops being evidence, the others are still read."""
-    with _armed(tmp_path, "ssuti"):
-        assert tu.shape_garbage_clauses("ssuti") == []
-        assert tu.shape_garbage_clauses("ssuti oueussd") == ["vowel_run"]
-
-
-def test_the_listed_word_is_exempt_from_the_unattested_clause_too(tmp_path, without_allowed_words):
-    """`no_vocabulary` is the one clause that can add a conviction; a listed word
-    must not reach it either, lexicon or not."""
-    table = tmp_path / "df.tsv"
-    table.write_text("# documents\t10\nvrstva\t500\n", encoding="utf-8")
-    overrides = {"SHORT_GARBAGE_LEXICON_PATH": str(table), "SHORT_GARBAGE_LEXICON_CONVICT": True}
-    with tu.override_constants(overrides):
-        assert "no_vocabulary" in tu.shape_garbage_clauses("Hallstatthaus"), "premise"
-        with _armed(tmp_path, "hallstatthaus"):
-            assert tu.shape_garbage_clauses("Hallstatthaus") == []
 
 
 def test_the_short_line_penalty_makes_the_effect_a_cliff_not_a_weight_share(tmp_path, without_allowed_words):

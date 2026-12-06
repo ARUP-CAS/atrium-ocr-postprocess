@@ -171,45 +171,6 @@ _DELIBERATELY_NOT_TUNABLE: dict[str, str] = {
     "ANCHOR_WORD_LEN": "pre-filter anchor bypass shape test",
     "HEADLINE_MAX_WORDS": "forgiven-headline shape test",
     "HEADLINE_MAX_DIGITS": "forgiven-headline shape test",
-    # Issue #30. These five steer _has_shape_garbage_evidence(), which is only
-    # read when SHORT_GARBAGE_WITNESS_ENABLE is true -- and it ships false. A
-    # constant that cannot change any outcome sweeps as zero-importance, and
-    # every driver in tools/ reads zero variance as an argument to PRUNE, so
-    # registering them now would manufacture bogus prune recommendations.
-    # Move them into _THRESHOLD_NAMES (and const_importance_sweep.SEARCH_SPACE,
-    # which raises at import for a tunable with no range) in the SAME commit
-    # that flips the flag on. This entry is the reminder.
-    "SHORT_GARBAGE_WITNESS_MIN_ALPHA": "inert while SHORT_GARBAGE_WITNESS_ENABLE is false — register when it flips",
-    "SHORT_GARBAGE_WITNESS_VARIETY_MIN_ALPHA": "inert while the witness flag is false — register when it flips",
-    "SHORT_GARBAGE_WITNESS_VARIETY_MAX": "inert while the witness flag is false — register when it flips",
-    "SHORT_GARBAGE_WITNESS_TRIPLE_MAX_ALPHA": "inert while the witness flag is false — register when it flips",
-    "SHORT_GARBAGE_WITNESS_VOWEL_RUN_MIN": "inert while the witness flag is false — register when it flips",
-    # Issue #30 D14, same rule one step further out. This one is inert for TWO
-    # reasons at once: the witness flag is false, and SHORT_GARBAGE_LEXICON_PATH
-    # ships empty, so with no table loaded neither the veto nor the conviction
-    # clause is reachable. Registering it would sweep a threshold against a set
-    # that is always empty. Move it in when a table is configured AND the witness
-    # flag flips, not before.
-    "SHORT_GARBAGE_LEXICON_MIN_DF": "inert while the witness flag is false and no lexicon table is configured",
-    # Issue #30 D44, 2026-09-22. The vowel-run threshold for a language the clause
-    # is exempt in. Inert for the same reason as the witness constants above -- the
-    # flag ships false -- and it is not a threshold a sweep should move anyway: it
-    # encodes a fact about German and French phonotactics (both have native
-    # triphthongs, neither has native four-vowel runs), so fitting it to a corpus
-    # would be fitting a language to a scanner. Its VALUE came from the data
-    # provider, not from a search.
-    "SHORT_GARBAGE_WITNESS_VOWEL_RUN_MIN_EXEMPT": "inert while the witness flag is false; encodes phonotactics, not a corpus threshold",
-    # Issue #30, 2026-09-10. The same failure mode, found by applying the rule
-    # above to the rest of the registry: apply_page_perplexity_blend() returns
-    # early while PAGE_PPL_BLEND_ENABLE is false (it ships false), so these three
-    # cannot change any outcome either. They HAD been registered as tunables and
-    # were about to consume ~7% of a Sobol budget and produce three bogus prune
-    # recommendations. Same instruction as the witness four: move them back into
-    # _THRESHOLD_NAMES and const_importance_sweep.SEARCH_SPACE in the SAME commit
-    # that enables the blend.
-    "PAGE_PPL_BLEND_WEIGHT": "inert while PAGE_PPL_BLEND_ENABLE is false — register when it flips",
-    "PAGE_PPL_LONG_MIN_WC": "inert while PAGE_PPL_BLEND_ENABLE is false — register when it flips",
-    "PAGE_PPL_MIN_LONG_LINES": "inert while PAGE_PPL_BLEND_ENABLE is false — register when it flips",
 }
 
 
@@ -227,8 +188,7 @@ def test_every_numeric_constant_is_tunable_or_documented_as_not():
     ``_live_default()`` already raises for a name declared here but absent from
     the production modules. Nothing caught the reverse: a new numeric constant
     added to ``text_util.py`` and never registered is silently invisible to the
-    importance sweep, ``tools/ab_constant_eval.py``, ``run_ablation_study.py``
-    and ``--override``. It does not fail — it just never gets measured, and the
+    research sweeps and to ``--override``. It does not fail — it just never gets measured, and the
     sweep's claim to cover the configuration space quietly stops being true.
 
     This is the same failure mode that let ``rule_coverage_report.RULES`` drift
@@ -243,8 +203,7 @@ def test_every_numeric_constant_is_tunable_or_documented_as_not():
     assert not unclassified, (
         "numeric [TEXT_UTILS] constants that are neither tunable nor documented as deliberately not:\n  "
         + "\n  ".join(sorted(unclassified))
-        + "\n\nAdd each to tools/recategorize_from_csv._THRESHOLD_NAMES (and to "
-        "const_importance_sweep.SEARCH_SPACE, which raises at import for a tunable with no range), "
+        + "\n\nAdd each to tools/recategorize_from_csv._THRESHOLD_NAMES, "
         "or to _DELIBERATELY_NOT_TUNABLE above with the reason."
     )
 
@@ -406,7 +365,7 @@ def test_report_document_aware_parity_violations(corpus):
 # ── --no-postprocessing: producing the PRE-cascade frame (#30 stage 8) ──────
 #
 # `recategorize_dataframe` has always taken `apply_postprocessing`, and
-# `ab_constant_eval.py` has exposed it since stage 5f — but only to SCORE with.
+# the A/B tool (now on `research`) has exposed it since stage 5f — but only to SCORE with.
 # The re-scorer itself never exposed it, so the pre-cascade frame could not be
 # WRITTEN. That matters because a delivered DOC_LINE_CATEG carries post-cascade
 # labels: every group-level reading of the modal dedup made against one sees

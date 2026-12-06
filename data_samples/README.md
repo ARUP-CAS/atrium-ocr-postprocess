@@ -62,8 +62,6 @@ between pages, and a paradata file is named `<run_id>-<8 hex>_<program>.json` (t
 `ces_Latn`) and is left out for a language without a two-letter code.
 
 Directory roles mirror the batch pipeline: ALTO/ (source) -> PAGE_ALTO/ (page splits) -> PAGE_TXT* (text
-extraction) -> DOC_LINE_CATEG*, DOC_LINE_STATS* (classification + aggregation). The *_gpt variants correspond to the distilgpt2
-perplexity model; the unsuffixed ones to Qwen2.5-0.5B.
+extraction) -> DOC_LINE_CATEG, DOC_LINE_STATS (classification + aggregation), with the Qwen2.5-0.5B perplexity model.
 
-`DOC_LINE_STATS*/` are regenerated with each change to `aggregate_STAT.py`; they carry the five category ratios. The two `*_page_stats_SHORT.csv` excerpts are not: they come from an older run, still carry `avg_symbol`
-and have no ratio columns. Use them to see the shape of a corpus table, and `DOC_LINE_STATS*/` for today's columns.
+`DOC_LINE_STATS/` is regenerated with each change to `aggregate_STAT.py`; it carries the five category ratios.

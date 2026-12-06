@@ -274,7 +274,6 @@ def test_the_shipped_sample_stats_are_what_the_aggregation_writes():
     from aggregate_STAT import process_csv_file
 
     pairs = [("data_samples/DOC_LINE_CATEG", "data_samples/DOC_LINE_STATS")]
-    pairs.append(("data_samples/DOC_LINE_CATEG_gpt", "data_samples/DOC_LINE_STATS_gpt"))
     checked = 0
     for categ_dir, stats_dir in pairs:
         for path in sorted(Path(categ_dir).glob("*.csv")):

@@ -61,7 +61,7 @@ def test_coverage_report_honours_config_thresholds(tmp_path):
     with different `MOSTLY_READABLE_VALID_MIN` produced byte-identical JSON.
 
     This report is what classifies rules DEAD / REDUNDANT-HERE / LOAD-BEARING and
-    what `tools/RULE_COVERAGE.md` gates retirement decisions on, so measuring the
+    what retirement decisions are gated on, so measuring the
     wrong configuration is not a cosmetic problem.
     """
     from rule_coverage_report import run_coverage
@@ -139,34 +139,6 @@ def test_a_config_without_a_classify_section_raises(tmp_path):
     partial.write_text("[TEXT_UTILS]\nCATEG_TRASH_SCORE_MAX = 0.55\n", encoding="utf-8")
     with pytest.raises(ValueError, match=r"\[CLASSIFY\]"):
         _load_lang_config(str(partial))
-
-
-# ---------------------------------------------------------------------------
-# D-C / D-D: documented commands and defaults must be runnable from the repo root.
-# ---------------------------------------------------------------------------
-
-
-def test_documented_config_paths_exist():
-    """Docs must not tell a contributor to pass a file that does not exist."""
-    for doc in (_ROOT / "tools" / "SWEEP_NOTES.md", _ROOT / "tools" / "RULE_COVERAGE.md"):
-        for i, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1):
-            if line.lstrip().startswith(("#", ">")) or "lutsai@stargate" in line:
-                continue  # comments and the archived run log are records, not instructions
-            if "--config config.txt" in line:
-                pytest.fail(f"{doc.name}:{i} tells the reader to pass a non-existent config.txt")
-
-
-def test_tool_defaults_resolve_from_the_repo_root():
-    """Every driver's default paths must work when run as documented, from the root."""
-    import argparse
-
-    import greedy_backward_elimination as GBE
-    from greedy_backward_elimination import main as _greedy_main  # noqa: F401
-
-    parser_src = Path(GBE.__file__).read_text(encoding="utf-8")
-    assert '"../setup/config.txt"' not in parser_src, "greedy default config escapes the repo root"
-    assert 'Path("../data_samples/DOC_LINE_CATEG")' not in parser_src, "greedy default input escapes the repo root"
-    assert isinstance(argparse.ArgumentParser, type)
 
 
 # ---------------------------------------------------------------------------

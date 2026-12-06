@@ -4,7 +4,8 @@
 Why this exists
 ---------------
 On 2026-10-05 @david-spacil re-categorised both collections twice -- the shipped
-config, and the same with ``SHORT_GARBAGE_WITNESS_FLOOR = true`` -- diffed the two
+config, and the same with ``SHORT_GARBAGE_WITNESS_FLOOR = true`` (a switch now on
+the ``research`` branch) -- diffed the two
 runs line by line, grouped the changed lines by text, and annotated the 200
 largest groups plus 100 random tail lines blind. Both sidecars (Dana's 826 lines,
 the 2,064 gold) had passed the floor; his corpus diff found ~3,920 fixed against
@@ -82,8 +83,7 @@ Seven subcommands
     ``recat`` + ``diff`` without the trees. Every document is read once and
     re-scored IN MEMORY under each ``--arm`` (a name and the constants it
     overrides; none = the shipped config) through the re-scorer's own
-    ``recategorize_dataframe`` -- the per-``file`` path ``ab_constant_eval`` uses
-    too -- and for each ``--pair REF ARM`` the lines whose category differs are
+    ``recategorize_dataframe`` -- and for each ``--pair REF ARM`` the lines whose category differs are
     written in ``diff``'s changed-line format, so ``score`` and ``pack`` read them
     unchanged. No re-scored document is written anywhere (stage 16's constraint
     of 2026-10-08). ``--labels`` joins key-only sidecars (``file``, ``page_num``,

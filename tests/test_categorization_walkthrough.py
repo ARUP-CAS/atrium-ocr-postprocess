@@ -251,8 +251,7 @@ CASES = [
         score_out=0.75,
         trust=0.458,
         known_limit=True,
-        why="gate 6 opens but no second witness holds: the shape witness that would convict it ships OFF "
-        "(`SHORT_GARBAGE_WITNESS_ENABLE`), so this reads `Clear`",
+        why="gate 6 opens but no second witness holds, so this reads `Clear`",
     ),
     C(
         "short_line_damaged",

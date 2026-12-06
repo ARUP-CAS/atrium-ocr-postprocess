@@ -34,10 +34,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import MappingProxyType
 
-# The empty lexicon, shared so that "no table configured" and "table unreadable"
-# return the same object rather than two equal-but-distinct ones.
-_EMPTY_LEXICON: Mapping[str, int] = MappingProxyType({})
-
 # ---------------------------------------------------------------------------
 # Line-category labels  (hub registry: atrium_vocab.LINE_CATEGORY_ORIGINATORS)
 # ---------------------------------------------------------------------------
@@ -283,9 +279,8 @@ def _read_word_lists(path: str, mtime: float) -> Mapping[str, frozenset]:
     configuration, not input: a missing file must not stop the pipeline, and the
     fallbacks are the values that shipped for a year before the file existed.
 
-    Cached on (path, mtime) rather than zero-argument, like ``_read_token_lexicon``
-    above and for the same reason — a zero-argument cache would freeze a flag and
-    is exactly the class of bug ``_CACHES_FROM_FLAG`` exists to close (#30 D28).
+    Cached on (path, mtime) rather than zero-argument: a zero-argument cache would
+    freeze the value read first for the life of the process (#30 D28).
     """
     out: dict[str, set] = {}
     section: str | None = None
@@ -451,38 +446,6 @@ LANG_REMAP_ALWAYS = _get_str("TEXT_UTILS", "LANG_REMAP_ALWAYS", "true").strip().
     "on",
 )
 SINGLE_CHAR_ALLOWED = _get_str("TEXT_UTILS", "SINGLE_CHAR_ALLOWED", "aAiIuUvVzZkKsS")
-# ── Page-relative perplexity blend (default OFF) ────────────────────────────
-# SHORT_PPL_CAP flattens perplexity to a constant for wc <= 2, and the capped
-# value is what is both scored AND stored -- the raw LM number is discarded and
-# is unrecoverable from a delivered CSV. That leaves short lines with no usable
-# perplexity at all: 850 is below HARD_SWEEP_PPL_MIN (1000), PPL_EXTREME_MIN
-# (3000) and PPL_GARBAGE_ABSOLUTE (30000), so no perplexity rule can fire on a
-# one- or two-token line.
-#
-# Simply uncapping does not fix it: both surviving perplexity routes gate on LOW
-# language-ID confidence, while garbage tokens score high (oueussd at 0.9163)
-# and real domain words score low (malakofauna at 0.56). Uncapped, real notation
-# is demoted around perplexity 3000 while oueussd survives to 30000.
-#
-# The blend instead reads a short line's perplexity RELATIVE to the long lines on
-# its own page, which is the comparison a human makes. It is a page-consistency
-# prior, not a garbage detector: on a mixed page it pulls a garbage token toward
-# its clean neighbours. Off by default until calibrated on a real ARUP/ARUB run.
-PAGE_PPL_BLEND_ENABLE = _get_str("TEXT_UTILS", "PAGE_PPL_BLEND_ENABLE", "false").strip().lower() in (
-    "true",
-    "1",
-    "yes",
-    "on",
-)
-# Geometric blend weight on the line's own perplexity. Log-space is where the
-# average has to happen: perplexities span six orders of magnitude here (II/C
-# measures ~6e7), so an arithmetic blend is dominated by the tail.
-PAGE_PPL_BLEND_WEIGHT = _get_float("TEXT_UTILS", "PAGE_PPL_BLEND_WEIGHT", 0.5)
-# Minimum word count for a line to count toward the page reference.
-PAGE_PPL_LONG_MIN_WC = _get_int("TEXT_UTILS", "PAGE_PPL_LONG_MIN_WC", 4)
-# Minimum number of such lines before a page reference is trusted at all.
-PAGE_PPL_MIN_LONG_LINES = _get_int("TEXT_UTILS", "PAGE_PPL_MIN_LONG_LINES", 3)
-
 SHORT_VALID_WORDS_DEFAULT = frozenset(
     "a,i,k,o,s,u,v,z,se,si,po,na,za,ze,do,od,ke,ku,ve,ní,mi,ti,by,je,to,co,ač,my,ty,on,ji,jí,už,až".split(",")
 )
@@ -519,62 +482,15 @@ WX_REPEAT_MIN = _get_int("TEXT_UTILS", "WX_REPEAT_MIN", 2)
 ISOLATED_CHAR_RATIO_MAX = _get_float("TEXT_UTILS", "ISOLATED_CHAR_RATIO_MAX", 0.40)
 ISOLATED_CHAR_MIN_TOKENS = _get_int("TEXT_UTILS", "ISOLATED_CHAR_MIN_TOKENS", 3)
 
-# ── rule_short_garbage shape witness (issue #30) ────────────────────────────
-# OFF by default, like PAGE_PPL_BLEND_ENABLE above: the predicate ships defined,
-# unit-tested and measurable, and changes no category until someone turns it on
-# against a gold set. See _has_shape_garbage_evidence() for what it tests and,
-# just as importantly, what it deliberately does not.
-SHORT_GARBAGE_WITNESS_ENABLE = _get_str("TEXT_UTILS", "SHORT_GARBAGE_WITNESS_ENABLE", "false").strip().lower() in (
-    "true",
-    "1",
-    "yes",
-    "on",
-)
-
-# (#30 D47) The witness floor: a short line the shape witness convicts is never
-# `Clear`. Where the cascade would answer `Clear` for such a line it answers
-# `Noisy` instead (reason `noisy_threshold`, rule `rule_short_garbage_witness_floor`).
-# INDEPENDENT of SHORT_GARBAGE_WITNESS_ENABLE: that flag lets the witness return
-# `Trash` at gate 6, behind the signal half of `rule_short_garbage` (which reaches
-# ~3% of the witness's population, digest AA4); this one acts after the whole
-# cascade and never returns `Trash`. A BOOLEAN, not a category name, because the
-# answer is fixed by Q1 -- convicted means damaged, not necessarily illegible --
-# and `ab_constant_eval` varies numbers and booleans only. SHIPS OFF: it changes
-# no category until stage 13 has measured it on both sidecars.
-SHORT_GARBAGE_WITNESS_FLOOR = _get_str("TEXT_UTILS", "SHORT_GARBAGE_WITNESS_FLOOR", "false").strip().lower() in (
-    "true",
-    "1",
-    "yes",
-    "on",
-)
-
-# (#30 D35) Rules whose `_fire()` is gated by a CONFIG FLAG rather than by their
-# own predicate, and the flag that gates each. A rule listed here reports
-# `fire_count == 0` on every corpus while its flag is off -- not because it has
-# no population, but because the branch is unreachable by configuration.
-#
-# This exists because `tools/rule_coverage_report.py` could not tell the two
-# apart. Its `_classify()` reads `fire_count == 0` and returns DEAD, whose own
-# docstring says the rule "is unreachable dead code and can be permanently
-# deleted ... because deletion provably changes nothing". For
-# `rule_short_garbage_witness` that is false in the most expensive possible way:
-# the 2026-09-21 stage-6 sweep classified it DEAD and recommended retirement,
-# while stage 08f had measured the same predicate reaching 100,824 lines across
-# both collections and stage 08b had flipped the flag and passed the adoption
-# gate (McNemar p = 0.01294). `RULE_COVERAGE.md` called `fire_count == 0` the
-# "config-independent" retirement criterion; it is exactly not that.
-#
-# The taxonomy is not new -- `tests/test_pipeline_parity.py::UNREACHABLE_RULES`
-# already separates "unreachable BY CONFIGURATION" from gate shadowing
-# (`rule_mid_uppercase`, shadowed by gate 7). It lived only in a test, so no
-# tool could read it. This is that distinction, sited next to the flag it is
-# about, so a future flag-gated rule has one obvious place to declare itself.
+# Rules whose `_fire()` is gated by a CONFIG FLAG rather than by their own predicate,
+# and the flag that gates each (#30 D35). A rule listed here reports `fire_count == 0`
+# on every corpus while its flag is off -- not because it has no population, but
+# because the branch is unreachable by configuration -- so
+# `tools/rule_coverage_report.py` must not read that zero as dead code.
 #
 # Values are the NAME of the module-level flag, resolved at read time rather
 # than captured, so `override_constants()` is visible to readers of this map.
 CONFIG_GATED_RULES: dict[str, str] = {
-    "rule_short_garbage_witness": "SHORT_GARBAGE_WITNESS_ENABLE",
-    "rule_short_garbage_witness_floor": "SHORT_GARBAGE_WITNESS_FLOOR",
     "rule_domain_notation_categ": "DOMAIN_NOTATION_CATEG",
 }
 
@@ -593,46 +509,6 @@ def rule_is_config_gated_off(rule: str) -> bool:
     return not bool(globals().get(flag, False))
 
 
-SHORT_GARBAGE_WITNESS_MIN_ALPHA = _get_int("TEXT_UTILS", "SHORT_GARBAGE_WITNESS_MIN_ALPHA", 4)
-SHORT_GARBAGE_WITNESS_VARIETY_MIN_ALPHA = _get_int("TEXT_UTILS", "SHORT_GARBAGE_WITNESS_VARIETY_MIN_ALPHA", 7)
-SHORT_GARBAGE_WITNESS_VARIETY_MAX = _get_float("TEXT_UTILS", "SHORT_GARBAGE_WITNESS_VARIETY_MAX", 0.50)
-SHORT_GARBAGE_WITNESS_TRIPLE_MAX_ALPHA = _get_int("TEXT_UTILS", "SHORT_GARBAGE_WITNESS_TRIPLE_MAX_ALPHA", 8)
-# (#30) The witness's OWN vowel-run length, decoupled from FUSED_VOWEL_RUN_MIN.
-# It defaults to that value, so the shipped behaviour is unchanged -- but
-# detect_fused_words() feeds `fused_ratio` in the quality score and the
-# `fused_words` CSV column, so the two knobs steering each other meant the only
-# clause that discriminates on the #30 population could not be tuned without
-# moving scores on every line in the corpus. The trade at 3 vs 4 is measured on
-# gold (stage 10d): errors 503 = 503, `Clear`-loss 38 = 38, fixes 2 / breaks 2,
-# p = 1, `Trash`-recall 34 -> 32/180. A global 4 buys nothing and costs recall,
-# so this stays 3 and the D44 split below is the answer.
-SHORT_GARBAGE_WITNESS_VOWEL_RUN_MIN = _get_int("TEXT_UTILS", "SHORT_GARBAGE_WITNESS_VOWEL_RUN_MIN", FUSED_VOWEL_RUN_MIN)
-# (#30 D44) The vowel-run clause is a fact about CZECH PHONOTACTICS, not about
-# scanning. Czech has no triphthongs, so three vowels in a row is good evidence of
-# damage -- in Czech. German and French have them natively, which is why the
-# clause reaches `Dauerleihe` (*aue*, permanent loan) and `FEUILLETON` (*eui*),
-# both scanned perfectly correctly, and why @david-spacil's answer on 2026-09-22
-# was to split by language rather than to blunt the threshold:
-#
-#   "For Czech, 3+ vowels in a row is a good rule -- Czech has no triphthongs.
-#    For German and French it does damage. So either split by language, or try 4+."
-#
-# Blunting it to 4 everywhere was measured and is the worse trade: it releases
-# `J. Vysoean` (*Vysočan*), `POSTKRANIAINY SKELET`, `lenaye` and `noienm k.`,
-# which are damage, to spare two German words -- 3.5 lines that currently agree
-# with `Trash` given up per at-risk line spared (stage 10b).
-#
-# So: 3 vowels convict in any language EXCEPT these, and 4 convict everywhere,
-# including these. Set EXEMPT_LANGS empty to get a single global threshold back.
-# The language is the RAW FastText label, not the stored `lang` column -- see the
-# note on `determine_category`'s `lang` parameter.
-SHORT_GARBAGE_WITNESS_VOWEL_RUN_EXEMPT_LANGS: frozenset = _get_csv_set(
-    "TEXT_UTILS", "SHORT_GARBAGE_WITNESS_VOWEL_RUN_EXEMPT_LANGS", "deu,fra"
-)
-# The run length required in an exempt language. 4 rather than "never": a German
-# line can still be scanned into `oueussd`, and four vowels in a row is not a word
-# in any of these languages either.
-SHORT_GARBAGE_WITNESS_VOWEL_RUN_MIN_EXEMPT = _get_int("TEXT_UTILS", "SHORT_GARBAGE_WITNESS_VOWEL_RUN_MIN_EXEMPT", 4)
 # (#30 D43) What category a recognised web or e-mail address gets.
 #
 # @david-spacil, 2026-09-22, on what the five categories mean: "`Trash` =
@@ -670,79 +546,6 @@ if DOMAIN_NOTATION_CATEG and DOMAIN_NOTATION_CATEG not in _DOMAIN_NOTATION_REASO
         f"{sorted(_DOMAIN_NOTATION_REASON)}. Leave it empty to keep the shipped behaviour, in "
         "which a recognised address is categorised by the ordinary cascade."
     )
-# (#30 D14) The lexical signal for the residue. A path to a token/document-frequency
-# table built by tools/build_token_lexicon.py. EMPTY BY DEFAULT: with no table the
-# veto is inert and the predicate is byte-identical to the shape-only version, so
-# this key changes nothing until an operator points it at a built table.
-SHORT_GARBAGE_LEXICON_PATH = _get_str("TEXT_UTILS", "SHORT_GARBAGE_LEXICON_PATH", "").strip()
-SHORT_GARBAGE_LEXICON_MIN_DF = _get_int("TEXT_UTILS", "SHORT_GARBAGE_LEXICON_MIN_DF", 3)
-# (#30 D40, removed 2026-09-22) The de-gemination guard used to live here --
-# SHORT_GARBAGE_LEXICON_GEMINATE_RATIO and _MAX_DF, a pair that let the witness
-# convict a doubled-initial token ALTHOUGH the lexicon attested it. Removed on
-# @david-spacil's answer ("if the dictionary already covers all eight, it looks
-# redundant"), and because three of the eight tokens it was fitted to -- `ssuti`,
-# `ssutí`, `ssutě` -- turned out to be an old spelling of `suť`, so the gap the
-# ratio sat in had real language on BOTH sides of it. Zero of 42,853 rows in the
-# full-scale witness queue carried any of the eight.
-# (#30, 2026-09-19) Feed the corpus lexicon to `compute_valid_ratio` as its
-# `word_set`. SHIPS FALSE: `valid_word_ratio` feeds `compute_quality_score` and
-# every threshold under it, so this moves scores on every line in the corpus --
-# the largest change this issue has proposed. Off, it is byte-identical.
-QUALITY_VOCABULARY_ENABLE = _get_str("TEXT_UTILS", "QUALITY_VOCABULARY_ENABLE", "false").strip().lower() in (
-    "true",
-    "1",
-    "yes",
-    "on",
-)
-# (#30, 2026-09-19) Strip bullet and marker glyphs alongside punctuation. The full
-# table ends in `♦zkoumaná`, `✓stopy`, `•nevelká` -- a marker fused to a real
-# word, which corrupts the lexicon at build time AND hides the real word at
-# lookup time. SHIPS FALSE because it changes tokenisation for every line.
-STRIP_SYMBOL_GLYPHS = _get_str("TEXT_UTILS", "STRIP_SYMBOL_GLYPHS", "false").strip().lower() in (
-    "true",
-    "1",
-    "yes",
-    "on",
-)
-#: The glyphs STRIP_SYMBOL_GLYPHS adds. Markers and bullets only -- no character
-#: that can carry meaning inside an excavation code.
-_SYMBOL_GLYPHS = "♦✓■□●○•▪▫★☆†‡§¶–—―‹›«»„“”‘’"
-# (#30 D14) The lexicon used as EVIDENCE rather than as a veto: a token with no
-# attestation anywhere in the collection convicts. This is the only mechanism in
-# this module that can reach `edelite` -- the phonotactically legal residue -- and
-# it is the only part of the witness that can ADD a conviction, so it is gated
-# separately and ships false. Double-gated in practice: it is read only when
-# SHORT_GARBAGE_WITNESS_ENABLE is also true, and only when a table is configured.
-# Measured on gold as stage 5c and REJECTED: +44 `Trash` catches for +21 `Clear`
-# losses, `Clear`-loss 42 -> 63 (docs/issue30/issue30_gold_ab_findings.md § 6). An
-# unattested token is not the same thing as a non-word, and rare real vocabulary
-# is the failure mode.
-SHORT_GARBAGE_LEXICON_CONVICT = _get_str("TEXT_UTILS", "SHORT_GARBAGE_LEXICON_CONVICT", "false").strip().lower() in (
-    "true",
-    "1",
-    "yes",
-    "on",
-)
-
-
-def _warn_uncoupled_witness() -> None:
-    """Emit the configuration advisories once at import.
-
-    Defined here, evaluated after the keys exist. Same house idiom as the
-    atrium_vocab check at the top of this module: a NOTE on stderr, never fatal,
-    and silence on the happy path -- which includes the shipped configuration,
-    where the witness flag is false and no lexicon is configured.
-
-    A tuple of one, deliberately: it held two until the de-gemination guard's
-    scale advisory went with the guard (#30 D40), and the next configuration
-    advisory belongs in it rather than in a second bespoke call site.
-    """
-    for warning in (uncoupled_witness_warning,):
-        message = warning()
-        if message:
-            print(f"[text_util] NOTE - {message}", file=sys.stderr)
-
-
 SYM_LET_DIG_NONTEXT = _get_str("TEXT_UTILS", "SYM_LET_DIG_NONTEXT", "true").strip().lower() in (
     "true",
     "1",
@@ -752,12 +555,6 @@ SYM_LET_DIG_NONTEXT = _get_str("TEXT_UTILS", "SYM_LET_DIG_NONTEXT", "true").stri
 
 ALLOWED_INTERNAL: frozenset = frozenset(_get_str("TEXT_UTILS", "ALLOWED_INTERNAL", ".-,+()\"'/—–:%;?!/"))
 _STRIP_CHARS: str = _get_str("TEXT_UTILS", "STRIP_CHARS", ".,;:!?()[]\"'/\\")
-# (#30 D27) Extended here rather than at the 28 call sites, so the builder and the
-# predicate cannot drift apart -- the divergence this repository has been bitten by
-# four times. Off by default: with the flag false this line is a no-op and
-# tokenisation is byte-identical to every table already built.
-if STRIP_SYMBOL_GLYPHS:
-    _STRIP_CHARS = _STRIP_CHARS + _SYMBOL_GLYPHS
 
 RE_TRASH_MULTI_SYMBOL: re.Pattern = re.compile(r"[^\w\s]{2,}")
 RE_TRASH_LDL: re.Pattern = re.compile(r"[a-zA-Z][^a-zA-Z\s]+[a-zA-Z]")
@@ -1066,9 +863,7 @@ def _is_allowed_token(core: str) -> bool:
     since then it carries @david-spacil's reviewed entries (#30 Q5a, PR #7), so
     every caller below is live for those words and for nothing else.
 
-    WHAT IT MEANS, TWICE OVER. (1) The shape witness never reads it as evidence
-    of damage: `shape_garbage_clauses()` skips it (#30 Q5b, answered yes on
-    2026-10-01). (2) The token contributes NOTHING to the line's quality score. It
+    WHAT IT MEANS. The token contributes NOTHING to the line's quality score. It
     stops counting toward the invalid-word, weird-word, gibberish and fused-word
     measurements -- which together are 0.60 of the score's weight. It does not
     count as a GOOD word either: `compute_valid_ratio` treats it as non-evaluable,
@@ -1958,29 +1753,9 @@ def determine_category(
             # tests/test_calibration.py::test_strong_evidence_is_false_on_the_
             # entire_disputed_population -- so on these lines the merged gate is a
             # suspension of the rule rather than a narrowing of it. That is the
-            # accepted debt: roughly 26,000 garbage lines reach `Clear`.
-            #
-            # `_has_shape_garbage_evidence()` is the narrowing. It is a function
-            # of the text -- plus, since D44, the raw language label for the
-            # vowel-run clause -- and it separates the half that IS separable
-            # (`oueussd` from `malakofauna`); the phonotactically legal residue
-            # (`edelite`) still needs a lexicon and is out of scope by design.
-            #
-            # This is the ONLY site in the short-line path that returns `Trash`.
-            # Section 7's `damage` branch returns `Noisy`, so a witness placed
-            # there could improve `Clear` -> `Noisy` while never restoring a
-            # `Trash` verdict -- and the strict xfail that tracks the debt would
-            # stay green forever. That mistake was made once already; see the
-            # plan's "Did you run it, or read it?" note.
-            #
-            # SHIPS OFF. `SHORT_GARBAGE_WITNESS_ENABLE` defaults to false, so the
-            # disjunct below cannot change any outcome until the flag is flipped,
-            # and the flag must not be flipped until the witness is measured
-            # against a gold set (tools/gold/GOLD.md). Wiring and enabling are
-            # deliberately separate commits.
-            _shape_witness = SHORT_GARBAGE_WITNESS_ENABLE and _has_shape_garbage_evidence(text_source, lang)
-            if _shape_witness:
-                _fire("rule_short_garbage_witness")
+            # accepted debt: roughly 26,000 garbage lines reach `Clear`. The shape
+            # witness that narrowed it, measured against gold but never enabled, is
+            # on the `research` branch since 2.1.0-beta (#30).
             if qs < CATEG_TRASH_SCORE_MAX + 0.35 and (
                 _has_strong_garbage_evidence(
                     text_source,
@@ -1992,7 +1767,6 @@ def determine_category(
                     weird_ratio=weird_ratio,
                     is_upright_czech=is_upright_czech,
                 )
-                or _shape_witness
             ):
                 return "Trash", "trash_threshold"
 
@@ -2276,25 +2050,6 @@ def categorize_line(
         lang,
     )
 
-    # (#30 D47) The witness floor. Applied AFTER the whole cascade, so it can only
-    # ever turn a `Clear` into a `Noisy`: a `Trash`, `Noisy`, `Non-text` or `Empty`
-    # verdict is never touched. The text conditions are the witness's own --
-    # `shape_garbage_clauses()` already vetoes Czech diacritics, structured lines
-    # and domain notation, and applies the lexicon, the `[allowed]` list and the
-    # language-split vowel-run clause -- plus the short-line bound of gate 6. The
-    # SIGNAL half of gate 6 (weak language score, weirdness, quality score) is
-    # deliberately NOT required: digest AA4 measured that it excludes ~97% of the
-    # population. `lang` is the RAW detected label, as in `determine_category()`.
-    if (
-        SHORT_GARBAGE_WITNESS_FLOOR
-        and categ == CATEG_CLEAR
-        and "rule_short_garbage_witness_floor" not in DISABLED_RULES
-        and wc <= ISOLATED_CHAR_MIN_TOKENS
-        and shape_garbage_clauses(txt, lang)
-    ):
-        _fire("rule_short_garbage_witness_floor")
-        categ, reason = CATEG_NOISY, "noisy_threshold"
-
     # Label constants, not literals, on the three sites where a category name is
     # COMPARED against rather than emitted: the pairing of CATEG_TRASH with
     # CATEG_TRASH_SCORE_MAX is the whole point of this block, and spelling both
@@ -2349,631 +2104,6 @@ def _has_strong_garbage_evidence(
         return True
 
     return False
-
-
-# ── rule_short_garbage shape witness (issue #30) ────────────────────────────
-# A SECOND WITNESS for the short-line garbage route, alongside
-# _has_strong_garbage_evidence(). It exists because that predicate returns False
-# on the ENTIRE population issue #30 is about -- valid_word_ratio 1.0 (because
-# compute_valid_ratio is shape-only), weird_ratio ~0.28-0.35, gibberish 0,
-# garbage_density 0.0, and a lang clause that fails on its FIRST conjunct at
-# trust-tier scores of 0.28-0.92. Pinned by
-# tests/test_calibration.py::test_strong_evidence_is_false_on_the_entire_disputed_population.
-# So on those lines "require a second witness" is not a narrowing of the rule;
-# there is no second witness to consult, and the rule simply stops convicting.
-#
-# SHAPE, NOT IDENTITY. It answers "is this spelled the way no European word is
-# spelled?", which characters can decide. It does not answer "is this a word?",
-# which they cannot: `edelite` is phonotactically legal and stays out of reach.
-# That residue is the part of #30 that genuinely needs a lexicon (D14).
-#
-# What is REUSED from detect_fused_words(): the vowel-run test and its vowel
-# class, and nothing shared any more. It used to be _RE_FUSED_VOWEL_RUN by
-# reference, so FUSED_VOWEL_RUN_MIN steered both; the witness now compiles its
-# own (_compile_vowel_run), and the run length comes from
-# SHORT_GARBAGE_WITNESS_VOWEL_RUN_MIN and the D44 language split
-# (_vowel_run_min_for). FUSED_VOWEL_RUN_MIN only supplies the default.
-#
-# What is deliberately NOT reused, and why -- each of these was measured, and
-# each has a test naming the counterexample:
-#
-#   * `len(core) > 14`, detect_fused_words' third clause. Flags
-#     `Skelettmaterial`. Length is not evidence of garbage in a compounding
-#     language. See test_long_compound_is_not_witnessed.
-#
-#   * _RE_FUSED_CONSONANT_RUN (5+ consonants). Flags `vrstva`, `vrstvy`,
-#     `vrstvou`, `vrstvami`, `ctvrtek`, `ctvrt`, `zmrzl`, `scvrkl` -- ordinary
-#     diacritic-free Czech, and `vrstva` ("layer") is the commonest noun in
-#     archaeological field documentation. `vrstva 3` satisfies every condition
-#     of the short-garbage route at production signals, so a witness carrying
-#     this clause would Trash it. Nothing is lost by dropping it: `sektlll` and
-#     `Tthts I` are reached by the triple and geminate tests instead. See
-#     test_consonant_run_czech_is_not_witnessed.
-#
-#   * _has_repeated_run() / detect_repeated_chars(). Looks like the same idea
-#     and is not: it fires on `Kaaden` (aa) and `Pinii` (ii), both #30 fixtures
-#     that must survive. Unifying the two would either widen this predicate or
-#     narrow a detector that feeds compute_quality_score corpus-wide.
-#
-# detect_fused_words() itself is untouched for that last reason -- it feeds the
-# `fused_ratio` term of the quality score and the `fused_words` CSV column, so
-# narrowing it would move scores on every line in the corpus, not just here.
-#
-# KNOWN false positives of the vowel-run clause: Latin/French/German loans with
-# a 3+ vowel run (`Poaceae`, `Naiade`, `Beaune`, `Radiouhlik`,
-# `Sauerstoffflasche`). Most carry weird_ratio 0.0 and so never reach the route
-# at all -- a real but THIN margin, since it depends on a signal outside this
-# predicate. Measuring that class against annotated lines is a precondition for
-# enabling the flag, not a follow-up.
-# WIRED, BUT OFF (#30 D15). PR #48 merged as `070620f`, creating the conditional
-# this predicate joins, and the witness is now read at gate 6 of
-# `determine_category()` as a second disjunct beside `_has_strong_garbage_evidence()`.
-# Gate 6 is the only site in the short-line path that returns `Trash`; section 7's
-# `damage` branch returns `Noisy`, so a witness placed there could never restore a
-# `Trash` verdict.
-#
-# `SHORT_GARBAGE_WITNESS_ENABLE` still defaults to false, so the disjunct cannot
-# change any outcome. Wiring and enabling are separate on purpose: the flag must
-# not be flipped until the witness is measured against a GOLD set.
-#
-# UPDATE 2026-09-10 -- it has been measured once, and it did not pass. On the 508
-# annotated lines, flag-on moved 26: 12 fixed, 12 BROKEN, 2 borderline. Every
-# break carried a roman numeral, which the exemption in the predicate below now
-# clears. That exemption is a narrowing, not a green light: the 508 have NOT been
-# re-scored against it (that needs the delivered batch, which is not in the
-# tree), so the flag stays false.
-#
-# UPDATE 2026-09-23 -- the gold A/B exists now. On the 2,064-row sidecar the flag
-# passes the adoption gate (stage 10e: errors 513 -> 503, `Clear`-loss unchanged,
-# p = 0.013; with the D44 split, 12 fixes / 1 break), and @david-spacil's re-score
-# of the 508 on `3b02959` reads 326 -> 336 with one break. The flag still ships
-# false: those labels reach 23 of the ~20k lines the witness fires on, so it now
-# waits on the annotation ask (docs/issue30/census.csv + sample.csv) and the open
-# questions in docs/issue30/README.md, not on code.
-#
-# UPDATE 2026-10-01 -- the annotation is back (docs/issue30/census.csv + sample.csv,
-# 249 of 357 rows labelled, every blank non-Czech). Text-only with this
-# predicate and no lexicon: projected tail errors 4,844 -> 1,180, census head
-# 339 -> 358 (decipherable damage, which this route answers `Trash`; Q6 keeps
-# that), `Clear`-loss 0 -- after D46 below, which her two `Clear` labels found.
-# The flag stays false until stage 12 scores the same labels on the real lines
-# with the lexicon armed (tools/project_annotation.py join).
-#
-# UPDATE 2026-10-01, evening -- stage 12 did, and the projection above is the
-# witness's verdict on TEXT, not its effect: this gate consults it only behind
-# the signal half above, and on Dana's 826 lines the armed run moved about 26
-# (errors 648 -> 642; gold 2,064: 510 -> 499, p = 0.0034, Clear-loss flat). The
-# flip rule is met and the flag is held for #30 D47 (a witness floor outside this
-# gate) and stage 13.
-#
-# The annotations themselves are now here -- tools/gold/sidecars/, joined onto a
-# delivered batch with `--gold-sidecar`; see tools/gold/GOLD.md, including its
-# provenance note on the 55 labels that changed when the 508 were re-annotated.
-# Flipping the flag also means moving the four SHORT_GARBAGE_WITNESS_* constants
-# out of `_DELIBERATELY_NOT_TUNABLE` and into `_THRESHOLD_NAMES` + `SEARCH_SPACE`,
-# in the same commit.
-#
-# Covered by tests/test_text_utils.py::TestShapeGarbageWitness (the predicate),
-# test_the_disjunction_the_gate_will_evaluate in tests/test_calibration.py (the
-# composed condition on production vectors), and
-# tests/test_short_garbage_witness_wiring.py (the call site, both flag states).
-_RE_TRIPLE_ALPHA_RUN: re.Pattern = re.compile(r"([^\W\d_])\1\1", re.IGNORECASE)
-_RE_INITIAL_CONSONANT_GEMINATE: re.Pattern = re.compile(r"^([bcdfghjklmnpqrstvwxz])\1", re.IGNORECASE)
-
-# (#30) Latin taxonomic endings. Closed, and deliberately only the ones that
-# CONTAIN a 3+ vowel run -- this exists to stop one clause convicting one class,
-# not to hand every Latinate word an exemption. `-aceae` (and `-oideae`) are the
-# botanical FAMILY suffix: every family name ends in it, so the vowel-run clause
-# was not making an occasional mistake on this class, it was convicting all of
-# it. Measured 2026-09-17 on the shipped predicate, 10 of 10: Poaceae, Rosaceae,
-# Fabaceae, Brassicaceae, Cyperaceae, Chenopodiaceae, Asteraceae, Betulaceae,
-# Fagaceae, Polygonaceae.
-#
-# `-idae` / `-inae` are the zoological family and subfamily suffixes; they carry
-# only a 2-vowel run today, so they are listed for the case where
-# SHORT_GARBAGE_WITNESS_VOWEL_RUN_MIN is ever lowered, not because they fire now.
-_RE_TAXONOMIC_SUFFIX: re.Pattern = re.compile(r"(?:aceae|oideae|eae|iae|aea|oidea|idae|inae)$", re.IGNORECASE)
-# Below this many letters a suffix match is a coincidence, not a taxon.
-_TAXONOMIC_SUFFIX_MIN_ALPHA: int = 5
-
-# (#30) A grid/context reference whose trailing sub-letter is FUSED to the roman
-# segment: `S-VIIIb`, `K-VIIIc`, `AA-VIIIb`. `is_domain_notation()` already
-# recognises the hyphenated form -- `S-VIII-b` and `B-XII-c` both return True --
-# and the unhyphenated twin differs from it by one character, so this is a
-# near-miss in that predicate rather than a new class. The roman-numeral exemption
-# does not reach it either: `_split_subtokens` yields `VIIIb`, and the fused
-# lowercase letter keeps `_RE_ROMAN_TOKEN` from matching, so `vowel_run` (`III`)
-# and `triple` convict it.
-#
-# Exempted HERE, witness-locally, and NOT by widening `is_domain_notation()`,
-# which is also read by `rule_short_garbage`'s outer guard and by the two
-# perplexity-only routes. Widening it there would change production behaviour for
-# these strings while the witness flag is still false; here it cannot change
-# anything until the flag flips -- the discipline the roman-numeral and taxonomy
-# exemptions follow.
-#
-# Measured on the 822-document corpus: seven distinct strings, one excavation's
-# grid series -- AA-VIIIb, E-VIIIb, F-VIIIb, J-VIIIb, K-VIIIc, L-VIIIb, S-VIIIb --
-# across 7 witnessed lines, 6 of them currently Clear. `S-VIIIb` is annotated
-# `Clear` in tools/gold/sidecars/issue30_gold_2067.csv, and on the gold surface
-# this guard vetoes exactly that line and none of the gold-Trash catches.
-#
-# HISTORY, because this guard has already been lost once. Added 2026-09-18
-# (`9bc218b`) and measured in the round-2 stage-5a re-run; deleted the same
-# evening by `cc4990e`, a lexicon commit whose diff it was not otherwise part of,
-# together with the German-diacritic veto `has_expected_lang_diacs()`. No test
-# pinned either, so nothing noticed until @david-spacil's 508-line re-check on
-# 2026-09-23 found `S-VIIIb` among the witness's two breaks on the default config.
-# With a lexicon configured `viiib` is attested and survives anyway; the shipped
-# config has none, which is why the guard matters. Restored on his report, and
-# now pinned by tests/test_shape_witness_vocabulary.py. The German veto was NOT
-# restored with it: the D44 language split now overlaps it, and it needs its own
-# measurement (3.plan.md D45).
-_RE_FUSED_GRID_REF: re.Pattern = re.compile(r"^[A-Za-z]{1,3}[-/][IVXLCDM]{1,7}[a-z]?$")
-
-# (#30 D46) Punctuation that joins two words without a space. `_split_subtokens`
-# splits on `. - –` only, so the witness used to read a comma-list such as
-# `erhalten,Siedelungsfund,gefunden` as ONE 30-letter token. On a token that long
-# `low_variety` fires on alphabet saturation alone -- a long string simply runs
-# out of new letters -- and a roman numeral fused by a comma (`XXX,1937,str`,
-# `III,konec`) no longer looks like a roman numeral to `_RE_ROMAN_TOKEN`.
-#
-# Found in @DanaKriv's 357 decisions (2026-10-01, docs/issue30/census.csv): the only
-# two at-risk lines she labelled `Clear` are exactly these, `XXX,1937,str. 21`
-# and `okraj sekt.III,konec`, and 41 of the rows she left blank -- readable German
-# find descriptions -- fired only because of a fused comma or slash. Splitting
-# here, measured on her labels with this predicate: projected tail errors
-# 1,282 -> 1,180, projected `Clear`-loss 102 -> 0, one gold-`Trash` row lost
-# (`MZMRISCH,IEU Stxdter`, whose `IEU` drops below MIN_ALPHA once separated).
-#
-# WITNESS-LOCAL, like the exemptions above: `_split_subtokens` also feeds the
-# quality metrics, so changing it would move `quality_score` on every line in the
-# corpus. The lexicon builder and `tools/ocr_neighbours.py` use this splitter too,
-# because a table keyed differently from the lookup misses silently.
-_RE_WITNESS_JOINERS: re.Pattern = re.compile(r"[,/;:()\[\]{}<>\"„“”«»=_?!*#]+")
-
-
-def _witness_subtokens(word: str) -> list[str]:
-    """Split one whitespace token the way the shape witness reads it (#30 D46).
-
-    Joining punctuation first (`_RE_WITNESS_JOINERS`), then `_split_subtokens`'s
-    `. - –`. Empty pieces are dropped.
-    """
-    return [sub for piece in _RE_WITNESS_JOINERS.split(word) for sub in _split_subtokens(piece)]
-
-
-@functools.lru_cache(maxsize=8)
-def _compile_vowel_run(min_run: int) -> re.Pattern:
-    """The vowel-run pattern at an arbitrary length, cached per length.
-
-    ``_RE_FUSED_VOWEL_RUN`` is compiled once at import from ``FUSED_VOWEL_RUN_MIN``
-    and therefore does not respond to ``override_constants``. The witness needs a
-    knob the sweep can actually move, so it compiles its own.
-    """
-    return re.compile(r"[aeiouyáéíóúýěůäöü]{%d,}" % max(2, int(min_run)), re.IGNORECASE)
-
-
-@functools.lru_cache(maxsize=4)
-def _read_token_lexicon(path: str, mtime: float, min_df: int) -> Mapping[str, int]:
-    """Load a token/document-frequency table, keyed on path+mtime so edits are seen.
-
-    Returns a READ-ONLY MAPPING token -> document frequency, restricted to tokens
-    at or above ``min_df``. It was a bare set until the de-gemination guard needed
-    to compare one token's frequency against another's; that guard is gone
-    (#30 D40, 2026-09-22) but the mapping stays, because the frequencies are what
-    ``min_df`` filters on here and what ``build_token_lexicon.py``'s provenance
-    header and per-collection columns are for. A set plus a parallel frequency
-    dict would be a second copy of this vocabulary and so a second thing to
-    drift, which is the argument already made for SHAPE_GARBAGE_CLAUSES.
-    Membership tests and ``bool()`` read identically on a mapping, so every
-    existing caller is unaffected. The proxy is because the result is cached: a
-    caller that mutated it would poison every later lookup in the process.
-
-    Format, as written by ``tools/build_token_lexicon.py``: ``#``-prefixed
-    provenance header, then ``token<TAB>document_frequency`` per line. ``mtime``
-    is a cache key and nothing else -- it is what lets a rebuilt table be picked
-    up inside one process, which the test suite relies on.
-
-    A comment is a line that starts with ``#`` AND CARRIES NO TAB. Both halves
-    are load-bearing: ``#`` is not in ``_STRIP_CHARS``, so the builder emits
-    tokens like ``#rdisico`` verbatim, and 27 of them appear in the first real
-    822-document table. Skipping every ``#``-initial line dropped them at load
-    with no symptom other than a count being quietly wrong. No escaping scheme is
-    needed to tell the two apart -- a header line has no tab (``# columns:
-    token<TAB>document_frequency`` is literal text), a data line always does.
-
-    A malformed or unreadable table yields an EMPTY set rather than an exception.
-    This predicate is consulted per sub-token inside the categoriser; a corrupt
-    optional file must degrade to "no vocabulary signal", never take the pipeline
-    down mid-corpus.
-    """
-    del mtime  # cache key only
-    try:
-        out: dict[str, int] = {}
-        # errors="replace" rather than strict: a table is operator-supplied and
-        # may have been moved through a Windows editor or a lossy transfer. A
-        # mangled byte should cost that one token, not the corpus run.
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                stripped = line.rstrip("\n")
-                if not stripped:
-                    continue
-                token, sep, rest = stripped.partition("\t")
-                # Comment == leading '#' and no tab. See the docstring: a token
-                # may legitimately begin with '#'.
-                if not sep or (not token and stripped.startswith("#")):
-                    continue
-                if not token:
-                    continue
-                # Field 1 is the TOTAL document frequency and the only column this
-                # predicate reads. A multi-collection table adds per-collection
-                # columns after it (`token<TAB>total<TAB>ARUP<TAB>ARUB`), and
-                # int() on the whole remainder would raise on every data row --
-                # dropping the entire table and leaving the veto inert with no
-                # symptom. Take the field, not the rest of the line.
-                try:
-                    freq = int(rest.partition("\t")[0])
-                except ValueError:
-                    continue
-                if freq < min_df:
-                    continue
-                out[token] = freq
-        return MappingProxyType(out)
-    except (OSError, ValueError, UnicodeError):
-        return _EMPTY_LEXICON
-
-
-def token_lexicon() -> Mapping[str, int]:
-    """The vocabulary table currently in force, or an empty mapping when none is configured.
-
-    Maps token -> document frequency. Falsy when no table is configured, which is
-    the shipped state and what every caller gates on.
-    """
-    path = (SHORT_GARBAGE_LEXICON_PATH or "").strip()
-    if not path:
-        return _EMPTY_LEXICON
-    try:
-        mtime = os.path.getmtime(path)
-    except OSError:
-        return _EMPTY_LEXICON
-    return _read_token_lexicon(path, mtime, int(SHORT_GARBAGE_LEXICON_MIN_DF))
-
-
-def uncoupled_witness_warning(
-    witness_enabled: bool | None = None,
-    lexicon_path: str | None = None,
-) -> str | None:
-    """The shape witness armed with no vocabulary table: reach it on purpose or not at all.
-
-    Returns the advisory text, or ``None`` when the configuration is fine.
-
-    The reason is CORPUS EXPOSURE, measured over both full collections (#30). With
-    no table the witness would newly convict **8,529 strings / 37,555 lines** the
-    pipeline currently keeps as ``Clear`` or ``Noisy`` (stage 08f). With the
-    113,100-document table ``tools/build_token_lexicon.py`` builds, that falls to
-    **5,563 / 6,714** (stage 9b), an 82.1% drop in lines. What the table spares is
-    led by real words, not by damage: ``ppole`` (an abbreviation), ``ARCHAIA`` (the
-    excavator's name), ``Lepus europaeus``, ``Triticum monococcum``. Caveat: 9b ran
-    after D33 took URL and e-mail citations out of the witness's scope, so the
-    82.1% is the table and D33 together, not the table alone.
-
-    Gold cannot show this, and should not be read as if it could. The 2,064-row
-    sidecar labels 23 of the ~20k lines the witness reaches in the 822-document
-    gold corpus, and on those shape-only and table-armed score alike: round-2
-    stage 5a gave 500 errors, 5a-bis (with a table) 502, and @david-spacil's
-    508-line re-check with no table went 326 -> 336 (2026-09-23).
-
-    History: until 2026-09-23 this quoted 15,217 convictions against 5,107
-    confirmations ("1:3 against"), scored against ``categ`` rather than gold, and
-    90.5% of that gap was ``ppole``. The coupling survived; that arithmetic did not.
-
-    ADVISORY, NOT A GATE -- deliberately, and in the same spirit as the
-    ``atrium_vocab`` consistency check at the top of this module. The shape-only
-    configuration is measured on purpose -- every gold A/B from stage 5a on, and
-    the 508 re-check -- and a refusal would make those measurements impossible.
-    What must not happen is someone reaching it by accident.
-    """
-    if witness_enabled is None:
-        witness_enabled = SHORT_GARBAGE_WITNESS_ENABLE
-    if lexicon_path is None:
-        lexicon_path = SHORT_GARBAGE_LEXICON_PATH
-    if not witness_enabled or (lexicon_path or "").strip():
-        return None
-    return (
-        "SHORT_GARBAGE_WITNESS_ENABLE is true with no SHORT_GARBAGE_LEXICON_PATH. "
-        "Over both collections the witness would then newly convict 37,555 lines the "
-        "pipeline currently keeps; a 113,100-document table cuts that to 6,714, and "
-        "what it spares is led by real words (ppole, ARCHAIA, Lepus europaeus). "
-        "Unless you are deliberately measuring the shape-only configuration, build a "
-        "table with tools/build_token_lexicon.py."
-    )
-
-
-def lexicon_document_count(path: str | None = None) -> int | None:
-    """How many documents the configured token table was built over, or None.
-
-    Read from the ``# documents: N  lines: M`` provenance line
-    ``tools/build_token_lexicon.py`` writes. Cheap: it stops at the first
-    non-comment row rather than parsing the table.
-    """
-    if path is None:
-        path = SHORT_GARBAGE_LEXICON_PATH
-    path = (path or "").strip()
-    if not path:
-        return None
-    try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                if not line.startswith("#"):
-                    break
-                m = re.search(r"#\s*documents:\s*([\d,]+)", line)
-                if m:
-                    return int(m.group(1).replace(",", ""))
-    except OSError:
-        return None
-    return None
-
-
-def _has_vocabulary_support(token: str) -> bool:
-    """Is this token attested as vocabulary elsewhere in the collection?
-
-    (#30 D14.) The residue the shape witness cannot reach -- `edelite`,
-    `vfetennl k.` -- is phonotactically legal, so no character-level test
-    separates it from `malakofauna`. Both sides of the issue thread concluded the
-    way out is a lexicon; the external Czech ones are CC BY-NC-SA, which would
-    change this pipeline's output-licence story, so this uses the corpus as its
-    own dictionary.
-
-    The signal is DOCUMENT frequency, not line frequency and not category: a
-    token that appears in many distinct documents is vocabulary, because OCR
-    noise is idiosyncratic to the scan that produced it. Document frequency is a
-    property of the data, so consulting it does not re-introduce the circularity
-    of scoring against the pipeline's own labels -- which is the mistake this
-    issue has already made once, in the sweep objective.
-
-    Veto only: it can withdraw a conviction, never add one.
-
-    KNOWN LIMIT, and it is now accepted rather than carved out (#30 D40,
-    2026-09-22). The premise above -- that OCR noise is idiosyncratic to its
-    scan -- FAILS for a pre-printed form scanned across the collection: there the
-    error is systematic, reproduces once per document and accrues document
-    frequency exactly like a word. A de-gemination guard used to carve that shape
-    out, letting the witness convict a doubled-initial token although the table
-    attested it. It is gone, on the data provider's answer and on measurement:
-
-    * `ppole` (`KULTURA: ppole`) is not the artefact the guard was built for --
-      it is *popelnicová pole*, the standard abbreviation, `pp` doubled for a
-      plural exactly as in `pp.` for pages (@david-spacil, 2026-09-19).
-    * `ssuti` / `ssutí` / `ssutě` are not artefacts either -- they are an old
-      spelling of `suť` (@david-spacil, 2026-09-22). So of the eight tokens the
-      guard was fitted to, FOUR are real language and four are damage, and the
-      frequency gap the threshold sat in had vocabulary on both sides of it.
-    * At full scale the table attests all eight, and zero of the 42,853 rows in
-      the witness queue carried any of them. The guard fired on nothing.
-
-    So attestation still does not by itself prove vocabulary, and a templated
-    artefact can still be wrongly exempted here. That is a recorded, accepted
-    limit with no known separating signal -- three were tried and none survived
-    the full-collection table -- rather than a gap with a patch waiting.
-
-    What this function does at full scale, measured directly rather than inferred
-    from this docstring: `Mammalia`, `Triticum`, `Lepus`, `Linum`, `Arvicola` and
-    their common epithets are all attested and exempt through this path once a
-    lexicon is configured -- the taxonomic false-positive class this issue spent
-    time on (see the corpus profile) turned out to be mostly this mechanism
-    working as designed, not a predicate gap.
-    """
-    lex = token_lexicon()
-    if not lex:
-        return False
-    lowered = token.lower()
-    return lowered in lex
-
-
-# The clause names, in report order. Canonical here rather than in the reporting
-# tool, because a second copy of this vocabulary is a second thing to drift.
-SHAPE_GARBAGE_CLAUSES: tuple[str, ...] = ("vowel_run", "triple", "initial_geminate", "low_variety", "no_vocabulary")
-
-
-def _vowel_run_min_for(lang: str | None) -> int:
-    """How many consecutive vowels convict, given the detected language (#30 D44).
-
-    `lang` is a FastText label (`deu_Latn`) or a bare base (`deu`); anything
-    unrecognised, including None, gets the general threshold. That default is
-    deliberate: not knowing the language must not silently exempt a line.
-    """
-    if lang and _lang_base(lang) in SHORT_GARBAGE_WITNESS_VOWEL_RUN_EXEMPT_LANGS:
-        return SHORT_GARBAGE_WITNESS_VOWEL_RUN_MIN_EXEMPT
-    return SHORT_GARBAGE_WITNESS_VOWEL_RUN_MIN
-
-
-def _has_shape_garbage_evidence(text_source: str, lang: str | None = None) -> bool:
-    """Phonotactic evidence that a short line is OCR garbage, not rare vocabulary.
-
-    Read only when ``SHORT_GARBAGE_WITNESS_ENABLE`` is set. See the block above
-    for what it tests, what it refuses to test, and the counterexamples behind
-    each refusal.
-
-    The verdict is ``bool()`` of the clause list, so the predicate and the
-    diagnosis cannot disagree -- see ``shape_garbage_clauses()``.
-    """
-    return bool(shape_garbage_clauses(text_source, lang))
-
-
-def shape_garbage_clauses(text_source: str, lang: str | None = None) -> list[str]:
-    """Which witness clauses ``text_source`` satisfies, in ``SHAPE_GARBAGE_CLAUSES`` order.
-
-    THE single implementation of the witness. It exists because there used to be
-    two: ``tools/short_garbage_witness_report.py`` carried its own copy of these
-    four tests so it could name the clause that fired, guarded by an assertion
-    that the two agreed. The roman-numeral exemption was added here and not
-    there, and the guard did exactly what it was written to do -- it raised, on
-    0.74% of real lines, which is every line carrying a roman numeral. That is
-    the fourth harness divergence in this repository (see the digest's
-    "Harness divergence" section); the structural fix is that the reporting tool
-    no longer has an implementation to drift.
-
-    Returns every clause the line satisfies, not just the first. The predicate
-    short-circuited on the first hit; this does not, because the report needs the
-    full breakdown. The flag ships false, so nothing in production pays for it.
-    """
-    # Line-level vetoes. `_RE_FUSED_GRID_REF` is the unhyphenated twin of a shape
-    # `is_domain_notation()` already accepts -- see its comment for why it lives
-    # here and how it was once lost.
-    if (
-        has_cz_diacs(text_source)
-        or is_structured_line(text_source)
-        or is_domain_notation(text_source)
-        or _RE_FUSED_GRID_REF.match(text_source.strip())
-    ):
-        return []
-
-    found: set[str] = set()
-    for word in text_source.split():
-        for sub in _witness_subtokens(word):
-            core = sub.strip(_STRIP_CHARS)
-            letters = [c for c in core if c.isalpha()]
-
-            # Too short to have a phonotactic shape at all. This is also what
-            # keeps every SHORT_VALID_WORDS / _NEUTRAL_LEXICON member out by
-            # construction rather than by enumeration.
-            if len(letters) < SHORT_GARBAGE_WITNESS_MIN_ALPHA:
-                continue
-
-            lowered = core.lower()
-            if lowered in _NEUTRAL_LEXICON or lowered in SHORT_EXCEPTION_TOKENS or lowered in SHORT_VALID_WORDS:
-                continue
-
-            # ROMAN NUMERALS are exempt, and the exemption sits above every
-            # clause below rather than inside one of them. Measured on the 508
-            # annotated lines (#30, 2026-09-10): flag-on moved 26 lines, and all
-            # 12 it broke carried a roman numeral -- `Sonda VIII/3`,
-            # `12.VIII.1977,`, `CCV. CCVI.`, `205; CCLXII).`, `166. Hr.XLIII.1.`,
-            # `Lokalisace: I-VIII-eneol.II`, `w XVIII.`.
-            #
-            # Placement is the whole point: `III` is BOTH a triple-character run
-            # and a 3-vowel run (`I` is a vowel), and `CC` opens a consonant
-            # geminate, so exempting any single clause leaves the others to
-            # convict the same line. Matching on the letters rather than `core`
-            # is also deliberate -- `_split_subtokens` yields `VIII/3` whole.
-            #
-            # `_RE_ROMAN_TOKEN` and not `RE_ROMAN_NUMERAL`: the latter accepts
-            # lowercase, and every letter of `lllll` is a numeral glyph, so it
-            # would exempt real garbage. Uppercase-only and capped at 7 keeps
-            # `IDIDIDIDIDIDUOID` convicted. Known cost: a 7-glyph all-numeral
-            # stutter such as `DIDIDID` is now exempt too.
-            #
-            # This NARROWS the witness; it does not enable it.
-            # `SHORT_GARBAGE_WITNESS_ENABLE` still defaults to false. Refusing to
-            # convict a roman numeral is not the predicate claiming the line is
-            # clean -- that asymmetry is why this does not contradict D2, which
-            # kept roman numerals OUT of `is_domain_notation()`'s label lexicon.
-            if _RE_ROMAN_TOKEN.match("".join(letters)):
-                continue
-
-            # LATIN TAXONOMY is exempt, and like the roman-numeral exemption it
-            # sits above every clause rather than inside the one that fires
-            # today. Same reason: `-aceae` is a vowel run now, and on a longer
-            # name it is one clause away from the others.
-            #
-            # The block above this function called this class "KNOWN false
-            # positives ... a real but THIN margin, since it depends on a signal
-            # outside this predicate" -- the margin being that most such lines
-            # carry weird_ratio 0.0 and never reach the route. Measuring the
-            # class was recorded as a PRECONDITION for enabling the flag. It has
-            # now been measured against the predicate, and the predicate convicts
-            # the whole botanical family suffix, 10 of 10 (see
-            # _RE_TAXONOMIC_SUFFIX). Leaning on weird_ratio to keep taxonomy out
-            # of Trash is leaning on a signal this predicate does not control, in
-            # a corpus whose archaeobotany and osteology reports are exactly
-            # where `-aceae` lives.
-            #
-            # NOT covered here, and left to _has_vocabulary_support() on purpose:
-            # `Naiade` (aia), `Beuern` (eue), `Oueste` (Oue). Those are name-like
-            # rather than suffixed, and inventing a "legal vowel sequence" list to
-            # catch them is the same guessing that cost 12 lines the last time
-            # this predicate was widened by reading rather than by measuring.
-            if len(letters) >= _TAXONOMIC_SUFFIX_MIN_ALPHA and _RE_TAXONOMIC_SUFFIX.search("".join(letters)):
-                continue
-
-            # LISTED BY THE ARCHIVE is exempt (#30 Q5b). @david-spacil, for
-            # himself and @DanaKriv, 2026-10-01: "yes, listed means never evidence
-            # of damage". A token in setup/word_lists.txt `[allowed]` is skipped by
-            # every clause below, `no_vocabulary` included, so it can never be the
-            # reason a line is discarded -- the step the list's header used to call
-            # deliberately not taken. Still a veto only: a listed word cannot
-            # convict anything, and an unlisted word on the same line is judged as
-            # before (`ssuti vfetennl` still fires, on `vfetennl` alone if at all).
-            # Live since @david-spacil's reviewed entries landed (Q5a, PR #7).
-            if _is_allowed_token(core):
-                continue
-
-            # ATTESTED VOCABULARY is exempt (#30 D14). Inert unless
-            # SHORT_GARBAGE_LEXICON_PATH points at a built table, so this is a
-            # no-op in the shipped configuration. This is what reaches the loans
-            # the suffix rule above deliberately does not -- `Naiade`, `Beuern`,
-            # `Oueste` -- without anybody guessing at which vowel sequences a
-            # European language is allowed to contain.
-            if _has_vocabulary_support(core):
-                continue
-
-            # THE RESIDUE, and the only clause here that can ADD a conviction.
-            # `edelite` and `vfetennl k.` are spelled the way words are spelled,
-            # so no shape test reaches them; what they lack is attestation. A
-            # token absent from a document-frequency table built over the whole
-            # collection appeared in no other document, which is what OCR noise
-            # looks like and what vocabulary does not.
-            #
-            # Off by default and gated on its own key, because "unattested" is
-            # not "not a word": a genuinely rare term, a personal name, or a
-            # token the table was simply built too narrowly to contain all land
-            # here. That is a measurement, not a reading: stage 5c on gold,
-            # `Clear`-loss 42 -> 63, rejected (issue30_gold_ab_findings.md § 6).
-            if (
-                SHORT_GARBAGE_LEXICON_CONVICT
-                and token_lexicon()
-                and not _has_vocabulary_support(core)
-                and "".join(letters).isalpha()
-            ):
-                found.add("no_vocabulary")
-
-            # Consecutive vowels: `oueussd`, `cuxoaid`, `IDIDIDIDIDIDUOID`.
-            #
-            # THE LENGTH DEPENDS ON THE LANGUAGE (#30 D44). Three in a row is
-            # evidence of damage because CZECH has no triphthongs; German and
-            # French have them natively, so in those languages the same run means
-            # nothing and the clause was convicting `Dauerleihe` (*aue*) and
-            # `FEUILLETON` (*eui*), both scanned correctly. Four is required
-            # there, and four still convicts in every language -- a German line
-            # can be scanned into `oueussd` as easily as a Czech one.
-            #
-            # `lang` is None for every caller that does not know the language,
-            # and then the general threshold applies, which is the behaviour this
-            # clause had before the split.
-            if _compile_vowel_run(_vowel_run_min_for(lang)).search(core):
-                found.add("vowel_run")
-
-            # The same character three times: `sektlll`, `NINNNIC`. Capped by
-            # length -- a long compound reaching three is `Schifffahrt`, a word.
-            if len(letters) <= SHORT_GARBAGE_WITNESS_TRIPLE_MAX_ALPHA and _RE_TRIPLE_ALPHA_RUN.search(core):
-                found.add("triple")
-
-            # A doubled CONSONANT in first position: `Tthts`, `rragment`. Rare in
-            # European orthography but NOT impossible: abbreviations and old
-            # spellings open that way -- `ppole` (*popelnicová pole*) and `ssuti`
-            # (old *suť*) are real words this clause convicts (#30 W2). An
-            # attesting table spares them, and since Q5b so does an `[allowed]`
-            # entry (the veto above). A bare `^(.)\1` would also take `Aachen`.
-            if _RE_INITIAL_CONSONANT_GEMINATE.match(core):
-                found.add("initial_geminate")
-
-            # Too few distinct letters for the length: `vansasaasasa`.
-            if len(letters) >= SHORT_GARBAGE_WITNESS_VARIETY_MIN_ALPHA and (
-                len({c.lower() for c in letters}) / len(letters) <= SHORT_GARBAGE_WITNESS_VARIETY_MAX
-            ):
-                found.add("low_variety")
-
-    return [c for c in SHAPE_GARBAGE_CLAUSES if c in found]
 
 
 def _looks_like_measurement(text_source: str) -> bool:
@@ -3286,9 +2416,9 @@ def is_domain_notation(text_source: str) -> bool:
 
     This used to add "and separating those from `oueussd` needs a lexicon rather
     than a pattern". That was too strong, and issue #30 has since shown where
-    the real boundary sits: `oueussd` is separable by SHAPE -- see
-    `_has_shape_garbage_evidence()`, which reaches it and leaves `malakofauna`
-    alone. What genuinely needs word knowledge is the phonotactically legal
+    the real boundary sits: `oueussd` is separable by SHAPE (the shape witness of
+    #30, on the `research` branch since 2.1.0-beta, reaches it and leaves
+    `malakofauna` alone). What genuinely needs word knowledge is the phonotactically legal
     residue: separating `malakofauna` from `edelite`, where no character-level
     test can help because nothing about the spelling of either is wrong.
     """
@@ -3414,7 +2544,7 @@ _RE_SIGLUM = re.compile(r"^([A-Za-zÁČĎÉĚÍŇÓŘŠŤŮÚÝŽáčďéěíň�
 # out of THIS predicate is still right -- a notation regex claiming binomials
 # would be claiming to solve the harder half of #30 -- but "needs a lexicon" was
 # a claim about the whole problem and it does not survive: much of the garbage
-# side is separable by shape (`_has_shape_garbage_evidence()`), and only the
+# side is separable by shape (#30's shape witness, on the `research` branch), and only the
 # phonotactically legal residue (`edelite` against `malakofauna`) needs word
 # knowledge.
 #
@@ -3539,9 +2669,9 @@ _RE_NOTATION_HAS_CODE_CHAR = re.compile(r"[A-ZÁČĎÉĚÍŇÓŘŠŤŮÚÝŽ0-9]
 # outward, not vocabulary -- and a document-frequency table can never attest a
 # citation quoted once. Measured on the stage-8 delivery: with the vocabulary
 # lexicon armed, boilerplate URLs that repeat verbatim across many documents
-# (`http://www.arub.cz`, 5,309 lines, a page footer) are ALREADY exempt via
-# `_has_vocabulary_support()` -- attested by repetition, the same mechanism
-# that exempts `ppole`. What survives is the opposite case: a UNIQUE
+# (`http://www.arub.cz`, 5,309 lines, a page footer) were ALREADY exempt via
+# the witness's vocabulary support (on the `research` branch) -- attested by
+# repetition, the same mechanism that exempted `ppole`. What survives is the opposite case: a UNIQUE
 # bibliographic citation, quoted once or twice, that a document-frequency
 # table can never attest by construction. 144 such lines in the stage-8
 # at-risk population, none appearing more than 3 times, 0 false positives
@@ -3620,40 +2750,6 @@ def is_clean_reference(text: str) -> bool:
     return bool(_RE_REF_MARKER.search(text) or _RE_MEASUREMENT.search(text))
 
 
-@functools.lru_cache(maxsize=1)
-def quality_word_set() -> "frozenset | None":
-    """The vocabulary `compute_valid_ratio` should score against, or None.
-
-    (#30 D26.) `compute_valid_ratio` has always taken a `word_set` and production
-    has never passed one, so it falls back to a SHAPE test -- at least 3
-    characters, at least 70% alphabetic, nothing strange -- and
-    ``compute_valid_ratio("oueussd edelite sektlll")`` returns **1.00**. That
-    value feeds `compute_quality_score`, which feeds every threshold in this
-    module, so the pipeline's primary "is this text?" signal is fooled precisely
-    by the population issue #30 is about.
-
-    Returns None unless ``QUALITY_VOCABULARY_ENABLE`` is set AND a lexicon is
-    configured, which keeps the shipped behaviour byte-identical.
-
-    KNOWN INCOMPLETE, and measured before it is extended: this is exact
-    attestation only. A damaged-but-readable line scores 0 -- ``1 fraament
-    okraie`` is "1 fragment okraje" and every token of it is unattested in its
-    damaged form -- so the armed signal punishes recoverable text as hard as
-    garbage. `tools/ocr_neighbours.recoverability` draws the distinction this
-    lacks. Stage 07b was meant to measure what the gap costs and was void -- this
-    function's own cache froze the flag, and D28 fixed the class. Its re-run,
-    08d, measured the armed flag as a decisive REJECT on gold: 212 fixes against
-    540 breaks, `Clear`-loss 40 -> 180. So the flag stays false, and no neighbour
-    index goes into production on the idea alone. Adding the complexity first
-    and checking afterwards is how this issue acquired three instrument-level
-    errors.
-    """
-    if not QUALITY_VOCABULARY_ENABLE:
-        return None
-    lex = token_lexicon()
-    return frozenset(lex) if lex else None
-
-
 def compute_valid_ratio(text: str, word_set: set | None = None) -> float:
     words = text.split()
     if not words:
@@ -3720,104 +2816,21 @@ def is_non_text(text: str) -> bool:
     return False
 
 
-#: (#30 D27, 2026-09-19) `STRIP_SYMBOL_GLYPHS` -> `_STRIP_CHARS` is a DERIVED
-#: constant: `_STRIP_CHARS` is built once at import time from the flag (see the
-#: `if STRIP_SYMBOL_GLYPHS:` line above `_STRIP_CHARS`'s declaration), the same
-#: way `ROT_GHOSTLIST` and `_LANG_DIACRITICS` are built once from their own
-#: sources -- but unlike those two, it was never added to the "not rebuilt by
-#: `override_constants()`" list, so overriding the flag alone was a silent
-#: no-op. This is exactly how `tools/ab_constant_eval.py` measured
-#: `STRIP_SYMBOL_GLYPHS` true vs false as bit-identical on every one of the
-#: 2,064 gold rows (issue #30 stage 07c): the flag moved, `_STRIP_CHARS` did
-#: not, and every `.strip(_STRIP_CHARS)` call site downstream never saw the
-#: difference. Mapping a flag name to the derived attribute it feeds lets
-#: `override_constants()` rebuild it in the same pass, restored the same way
-#: everything else here already is.
-_DERIVED_FROM_FLAG: dict[str, str] = {
-    "STRIP_SYMBOL_GLYPHS": "_STRIP_CHARS",
-}
-
-
-#: (#30 D26/D27, 2026-09-20) The SECOND form of the same bug, and the reason
-#: `_DERIVED_FROM_FLAG` above was a fix for one instance rather than for the
-#: class. A module-level constant built once at import is not the only way a
-#: flag's value gets frozen: a ZERO-ARGUMENT `functools.lru_cache` function
-#: freezes it too, on its first call, for the life of the process.
-#:
-#: `quality_word_set()` is exactly that. It reads `QUALITY_VOCABULARY_ENABLE`,
-#: takes no arguments, and is cached at `maxsize=1`. `tools/ab_constant_eval.py`
-#: runs both arms of an A/B IN ONE PROCESS, reference value first, so the
-#: `False` arm caches `None` and the `True` arm is handed the same `None` back.
-#: That is how stage 07b measured `QUALITY_VOCABULARY_ENABLE` true vs false as
-#: bit-identical on all 2,064 gold rows with 0 discordant rows -- the identical
-#: signature 07c produced, from the identical cause, written up at the time as a
-#: population-coverage result rather than as an unarmed flag.
-#:
-#: Registering the flag against the caches it feeds lets `override_constants()`
-#: clear them on the way in AND on the way out, so neither arm inherits the
-#: other's answer. `_read_token_lexicon` and `_compile_vowel_run` need no entry
-#: here: both are keyed on their arguments, so a changed threshold is a changed
-#: cache key and they were never able to go stale.
-#:
-#: Pinned by `test_no_unregistered_zero_arg_cache_reads_a_flag`, which fails if a
-#: new zero-argument cache appears in this module without an entry below.
-_CACHES_FROM_FLAG: dict[str, tuple[str, ...]] = {
-    "QUALITY_VOCABULARY_ENABLE": ("quality_word_set",),
-    # `quality_word_set()` resolves through `token_lexicon()`, so the two keys
-    # that decide WHICH table it gets have to clear it as well -- otherwise an
-    # A/B over the lexicon path or its threshold reads the first arm's table.
-    "SHORT_GARBAGE_LEXICON_PATH": ("quality_word_set",),
-    "SHORT_GARBAGE_LEXICON_MIN_DF": ("quality_word_set",),
-}
-
-
-def _clear_flag_caches(mod, name: str) -> None:
-    """Drop any cached value that was computed from ``name``'s previous value."""
-    for fn_name in _CACHES_FROM_FLAG.get(name, ()):
-        fn = getattr(mod, fn_name, None)
-        clear = getattr(fn, "cache_clear", None)
-        if clear is not None:
-            clear()
-
-
 @contextmanager
 def override_constants(values, modules=None):
     if modules is None:
         modules = (sys.modules[__name__],)
     saved: list[tuple[object, str, object]] = []
-    touched_caches: list[tuple[object, str]] = []
     try:
         for mod in modules:
             for name, value in values.items():
-                if name in _CACHES_FROM_FLAG:
-                    _clear_flag_caches(mod, name)
-                    touched_caches.append((mod, name))
                 if hasattr(mod, name):
                     saved.append((mod, name, getattr(mod, name)))
                     setattr(mod, name, value)
-                derived_name = _DERIVED_FROM_FLAG.get(name)
-                if derived_name is None or not hasattr(mod, derived_name) or not hasattr(mod, "_SYMBOL_GLYPHS"):
-                    continue
-                base = getattr(mod, derived_name)
-                glyphs = mod._SYMBOL_GLYPHS
-                extended = base.endswith(glyphs) and glyphs != ""
-                if value and not extended:
-                    saved.append((mod, derived_name, base))
-                    setattr(mod, derived_name, base + glyphs)
-                elif not value and extended:
-                    saved.append((mod, derived_name, base))
-                    setattr(mod, derived_name, base[: -len(glyphs)])
         yield
     finally:
         for mod, name, old in reversed(saved):
             setattr(mod, name, old)
-        # Clear again on the way out. Anything computed while the override was
-        # active was computed from the overridden value, and the caller is now
-        # back on the shipped one -- leaving it cached would leak the arm's
-        # answer into whatever runs next, which is the same defect one step
-        # later.
-        for mod, name in touched_caches:
-            _clear_flag_caches(mod, name)
 
 
 #: The quality-score weights; the score is divided by their sum, so it must stay positive.
@@ -3952,8 +2965,3 @@ def compute_quality_score(
 
     final_score = max(0.0, base_score - short_penalty)
     return min(1.0, final_score)
-
-
-# Advisory, evaluated last so both the constants and uncoupled_witness_warning()
-# exist. See _warn_uncoupled_witness for the measurement behind it.
-_warn_uncoupled_witness()

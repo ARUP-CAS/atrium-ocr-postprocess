@@ -2485,3 +2485,47 @@ Documentation only; no code, test or configuration change.
   made with v2.0.0-beta, keep fastText's labels: they are not made again here (no models).
 * **Checks:** `check_version.py --tag v2.0.2-beta --require-tag` passes; the fast suite passes.
 * **Not pushed.**
+
+## 2026-12-06 — the research split: the quality model, the optimisation, the dataset tools, #30's switches and the decision-model tool leave `test`
+
+* **Asked (the user, 12-04):** the default branches carry the production tool only; experimental code and docs
+  live on a `research` branch in every tool repository (motyc on atrium-keyword-extract#2, `7411504181`; the user,
+  `7411736657`).
+* **Moved to `research`:**
+  * the quality model (#4): `tools/quality_model/`, `setup/config_quality_model.txt`,
+    `setup/requirements-finetune.txt`, six tests and their fixture, `KOREKTOR_URL`, the smoke lane's install;
+  * the parameter optimisation (#3): `tools/const_importance_sweep.py`, `run_optim_pipeline.sh`,
+    `importance_consensus.py`, `greedy_backward_elimination.py`, `run_ablation_study.py`, `ab_constant_eval.py`,
+    `SWEEP_NOTES.md`, `RULE_COVERAGE.md`, `setup/requirements-sweep.txt`, three tests;
+  * the dataset tools: `tools/build_annotation_sample.py`, `build_annotation_pack.py`, `project_annotation.py`,
+    `build_token_lexicon.py`, `ocr_neighbours.py`, `tools/gold/`, three tests;
+  * #30's reports and round: `tools/short_garbage_witness_report.py`, `tools/issue30_perplex_report.py`,
+    `docs/issue30/`, one test;
+  * the decision models (#10, atrium-project#83): `tools/decide_lines.py`, `decision_client.py`, `decisions/`, four
+    tests with the parity pin, `DECISION_*`, the `decision_model` row, `docs/usage.md`'s section;
+  * the GLM-4v method: `extract_LLM_ALTO_2_TXT.py`, `data_samples/PAGE_TXT_LLM/`, `run_pipeline.py`'s `glm`, the
+    `LLM_*` keys, the `glm4v_9b` row, its test;
+  * the research outputs: `data_samples/DOC_LINE_CATEG_gpt/`, `DOC_LINE_STATS_gpt/`, the two
+    `*_page_stats_SHORT.csv`, `tools/page_stats_check.py`, `page_stats_rerun.sh`, their test.
+* **The scorer:** #30's switches leave `text_util.py`, `classify_TEXT.py`, `record_scoring.py` and
+  `setup/config.txt`: the shape witness and its floor (`SHORT_GARBAGE_WITNESS_*`), the token lexicon
+  (`SHORT_GARBAGE_LEXICON_*`), `QUALITY_VOCABULARY_ENABLE`, `STRIP_SYMBOL_GLYPHS`, the page-relative perplexity blend
+  (`PAGE_PPL_*`, the `perplex_blend` column) and `score_line`'s `apply_short_cap`. All shipped off. An A/B over
+  18,075 lines (the samples' lines and the tests' strings, three signal settings each) gives the same 41 columns
+  before and after; switched on in the old scorer, the witnesses change 164 categories and the blend 888, so the
+  corpus reaches them. Six tests that only switched them on are gone; the rule-coverage,
+  calibration, word-list, gold-objective and parity tests are rewritten on what stays (`DOMAIN_NOTATION_CATEG` is the
+  one config-gated rule left).
+* **Stays:** the scorer, the record builder, the service, `run_pipeline.py` (four methods), the calibration net, the
+  offline re-scorer trio, `tools/make_tesseract_samples.py`, the decision record and the evaluation page (links to
+  moved files point to `research`).
+* **Shared:** the hub pin `0ba471d`; `atrium_document.schema.json`, `atrium_rocrate.py`, `tests/test_atrium_rocrate.py`
+  re-vendored (atrium-project#104); `service/openapi.json` re-exported (the record's `additional_categories` and
+  `additional_category_ids` only).
+* **Docs:** README, usage, configuration, development, text inputs, the references (rules, outputs, licences), the
+  service README, `data_samples/README.md`, the decision record and the evaluation page; CONTRIBUTING (the
+  `research` row and section; the `v2.1.0-beta` row); plans 3, 4 and 10.
+* **CI:** `max-skips` 9 → 3: the sweep-backend and decision-parity tests that skipped are gone.
+* **Branch:** `research` exists (`8d8ff74`, the `v2.0.2-beta` head); after this pull request merges it takes fixes
+  from `test` file by file, never by merge or rebase.
+* **Not pushed.**

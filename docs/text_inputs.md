@@ -16,7 +16,7 @@ TEXT/ (any mix) ──text_split.py──▶ PAGE_TEXT/<doc>/<doc>-<n>.txt + ing
                 ──classify_TEXT.py / aggregate_STAT.py (unchanged)──▶ DOC_LINE_CATEG/, DOC_LINE_STATS/
 ```
 
-ALTO XML keeps its own methods (`layoutreader`, `alto-tools`, `glm`), which reconstruct reading order
+ALTO XML keeps its own methods (`layoutreader`, `alto-tools`), which reconstruct reading order
 and dehyphenate. Generic OCR JSON keeps `json-keys`. text-lines reads both as well, in document
 order, when they arrive mixed with other files; see §2 for how its page numbers differ.
 
@@ -63,8 +63,7 @@ What each of them records, and what this repo keeps:
   `FONTSIZE`, `FONTSTYLE`), referenced by `STYLEREFS`. Confidence is in `WC` (word) and `CC`
   (characters), and the full form of a hyphenated word in `SUBS_CONTENT`. The ALTO methods split the
   file into one ALTO per page with its header (Step 1), extract the text with LayoutReader (reading
-  order from the boxes, the full form for split words), alto-tools (ALTO order) or GLM (which reads
-  the page image again), and count lines, strings, illustrations and graphics per page (Step 2).
+  order from the boxes, the full form for split words) or alto-tools (ALTO order), and count lines, strings, illustrations and graphics per page (Step 2).
   text-lines keeps each `TextLine`'s strings in document order. `page_split.py` splits every ALTO
   version: it takes the namespace from the root, and skips a root that is not a namespaced `<alto>` with its
   name.

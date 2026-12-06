@@ -133,10 +133,10 @@ def test_resolve_extract_outdir():
 def test_resolve_settings_cli_precedence():
     """CLI arguments should strictly override config file values."""
     cfg = configparser.ConfigParser()
-    cfg.read_dict({"PIPELINE": {"METHOD": "glm", "SKIP_SPLIT": "False"}})
+    cfg.read_dict({"PIPELINE": {"METHOD": "alto-tools", "SKIP_SPLIT": "False"}})
 
     args = Namespace(
-        method="layoutreader",  # CLI overrides config's "glm"
+        method="layoutreader",  # CLI overrides config's "alto-tools"
         input_dir="cli/input",
         page_alto_dir="cli/page_alto",
         input_csv="cli/input.csv",
@@ -197,13 +197,13 @@ def test_resolve_settings_config_fallback():
     cfg.read_dict(
         {
             "PIPELINE": {
-                "METHOD": "glm",
+                "METHOD": "alto-tools",
                 "INPUT_DIR": "cfg/input",
                 "PAGE_ALTO_DIR": "cfg/page",
                 "PARADATA_DIR": "cfg/para",
                 "SKIP_SPLIT": "True",
             },
-            "EXTRACT": {"INPUT_CSV": "cfg/stats.csv", "OUTPUT_TXT_LLM": "cfg/out_llm"},
+            "EXTRACT": {"INPUT_CSV": "cfg/stats.csv", "OUTPUT_TXT": "cfg/out_alto"},
         }
     )
 
@@ -212,10 +212,10 @@ def test_resolve_settings_config_fallback():
     )
 
     settings = resolve_settings(args, cfg)
-    assert settings["method"] == "glm"
+    assert settings["method"] == "alto-tools"
     assert settings["input_dir"] == "cfg/input"
     assert settings["skip_split"] is True
-    assert settings["text_dir"] == "cfg/out_llm"
+    assert settings["text_dir"] == "cfg/out_alto"
 
 
 # ── (#31) --method text-lines: any other text-bearing input ──────────────────
@@ -267,7 +267,6 @@ def test_input_csv_reaches_extract_and_classify_for_every_method():
     scripts = {
         "layoutreader": "extract_LytRdr_ALTO_2_TXT.py",
         "alto-tools": "extract_ALTO_2_TXT.py",
-        "glm": "extract_LLM_ALTO_2_TXT.py",
         "json-keys": "extract_JSON_2_TXT.py",
         "text-lines": "extract_TEXT_2_TXT.py",
     }
@@ -317,7 +316,7 @@ def test_text_lines_input_dir_precedence():
 def test_alto_and_json_input_dirs_ignore_input_dir_text():
     cfg = configparser.ConfigParser()
     cfg.read_dict({"PIPELINE": {"INPUT_DIR": "cfg/ALTO", "INPUT_DIR_TEXT": "cfg/TEXT"}})
-    for method in ("layoutreader", "alto-tools", "glm", "json-keys"):
+    for method in ("layoutreader", "alto-tools", "json-keys"):
         assert resolve_settings(_args(method=method), cfg)["input_dir"] == "cfg/ALTO"
 
 
@@ -353,7 +352,6 @@ def test_alto_and_json_plans_are_unchanged_without_the_new_flags():
     expected_extract = {
         "layoutreader": "extract_LytRdr_ALTO_2_TXT.py",
         "alto-tools": "extract_ALTO_2_TXT.py",
-        "glm": "extract_LLM_ALTO_2_TXT.py",
         "json-keys": "extract_JSON_2_TXT.py",
     }
     for method, script in expected_extract.items():

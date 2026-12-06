@@ -345,41 +345,6 @@ def test_rules_registry_matches_fire_call_sites():
     assert len(RULES) == len(declared), "RULES contains duplicates"
 
 
-def test_ablation_rule_lists_are_subsets_of_the_registry():
-    """The ablation drivers must name rules that actually exist.
-
-    ``override_constants({"DISABLED_RULES": frozenset([name])})`` matches by
-    string. A name no ``_fire()`` site produces therefore disables nothing, and
-    the driver reports the resulting zero flips / zero clear-loss as
-    "**PRUNE** (Signal variance ~ 0)" -- an argument to delete a rule that was
-    never switched off.
-
-    That is not hypothetical. Four entries in both lists were still spelled
-    ``penalty_*`` from before those gates were renamed to ``rule_*``, so every
-    ablation report since carried four such rows, and
-    ``rule_coverage_report._PENALTY_RULES`` (which partitioned on the same
-    prefix) had been the empty list the whole time. Neither list was covered by
-    a test -- only ``rule_coverage_report.RULES`` was, by the test above.
-
-    Asserted as a subset rather than as equality: choosing to ablate a subset is
-    a legitimate decision (a cheaper sweep), while naming a rule that does not
-    exist never is.
-    """
-    from greedy_backward_elimination import CANDIDATE_RULES
-    from rule_coverage_report import RULES
-    from run_ablation_study import RULES_TO_ABLATE
-
-    registry = set(RULES)
-    assert set(RULES_TO_ABLATE) <= registry, (
-        f"run_ablation_study.RULES_TO_ABLATE names rules that never fire: {sorted(set(RULES_TO_ABLATE) - registry)}"
-    )
-    assert set(CANDIDATE_RULES) <= registry, (
-        f"greedy_backward_elimination.CANDIDATE_RULES names rules that never fire: "
-        f"{sorted(set(CANDIDATE_RULES) - registry)}"
-    )
-    assert len(RULES_TO_ABLATE) == len(set(RULES_TO_ABLATE)), "RULES_TO_ABLATE contains duplicates"
-
-
 # ---------------------------------------------------------------------------
 # (#30 B2) Word-count attribution of rule fires.
 # ---------------------------------------------------------------------------
@@ -437,7 +402,7 @@ def test_wc_breakdown_totals_agree_with_the_coverage_pass():
 # callers that never passed `gold_category_column`, while happily accepting
 # `--gold-sidecar`, joining it, and printing "N labels matched" on the way past.
 # Every DEAD / REDUNDANT-HERE / LOAD-BEARING verdict it produced -- the
-# classification `RULE_COVERAGE.md` cites as the retirement criterion -- was
+# classification retirement decisions were gated on -- was
 # therefore agreement with the pipeline's own stored `categ`, which the offline
 # re-score reproduces exactly, so the baseline was zero by construction.
 #
@@ -469,7 +434,7 @@ def test_every_evaluate_dataframe_driver_forwards_the_gold_column():
     assert not offenders, (
         f"these tools call evaluate_dataframe but never mention gold_category_column: {offenders}. "
         "Without it every metric they report is scored against the pipeline's own stored categ, "
-        "whose baseline is zero by construction — see tools/gold/GOLD.md."
+        "whose baseline is zero by construction."
     )
 
 
@@ -613,41 +578,36 @@ def test_config_gated_rules_are_registered_and_real():
 
 def test_which_gated_rules_ship_armed():
     """The shipped state of each gated flag, pinned so that flipping one is a visible decision."""
-    assert tu.SHORT_GARBAGE_WITNESS_ENABLE is False
-    assert tu.rule_is_config_gated_off("rule_short_garbage_witness")
     assert tu.DOMAIN_NOTATION_CATEG == "Clear"  # #30 Q4, 2026-10-01
     assert not tu.rule_is_config_gated_off("rule_domain_notation_categ")
 
 
-def test_the_witness_is_inert_not_dead_at_the_shipped_configuration():
-    """The stage-6 finding, pinned.
+def test_a_gated_rule_is_inert_not_dead_while_its_flag_is_off():
+    """The stage-6 finding, pinned on the one gated rule left.
 
-    `rule_short_garbage_witness` fires 0 times at the shipped config because
-    `SHORT_GARBAGE_WITNESS_ENABLE` is false, not because it has no population --
-    stage 08f measured the same predicate reaching 100,824 lines. Classifying it
-    DEAD told an operator it was "unreachable dead code" that could be
-    "permanently deleted"; the retirement criterion in RULE_COVERAGE.md called
-    fire_count == 0 "config-independent", which for this rule it is not.
+    A rule whose flag is off fires 0 times because its branch is unreachable by
+    configuration, not because it has no population. Classifying it DEAD would tell
+    an operator it is dead code that can be deleted. (#30's witness was the case
+    found; it is on the `research` branch since 2.1.0-beta.)
     """
     import tools.rule_coverage_report as RC
 
-    assert tu.SHORT_GARBAGE_WITNESS_ENABLE is False, "fixture assumes the shipped default"
-    assert RC._classify(0, 0, "rule_short_garbage_witness") == "INERT"
+    with tu.override_constants({"DOMAIN_NOTATION_CATEG": ""}):
+        assert RC._classify(0, 0, "rule_domain_notation_categ") == "INERT"
     # Without the name the old pure-counts contract is unchanged.
     assert RC._classify(0, 0) == "DEAD"
     # And an ungated rule at zero is still DEAD.
     assert RC._classify(0, 0, "rule_mid_uppercase") == "DEAD"
 
 
-def test_flipping_the_flag_makes_the_witness_classifiable_again():
+def test_with_its_flag_on_a_gated_rule_is_classified_on_its_counts():
     """With the flag on the rule is judged on its own counts, like any other."""
     import tools.rule_coverage_report as RC
 
-    with tu.override_constants({"SHORT_GARBAGE_WITNESS_ENABLE": True}):
-        assert tu.rule_is_config_gated_off("rule_short_garbage_witness") is False
-        assert RC._classify(0, 0, "rule_short_garbage_witness") == "DEAD"
-        assert RC._classify(5, 0, "rule_short_garbage_witness") == "REDUNDANT-HERE"
-        assert RC._classify(5, 2, "rule_short_garbage_witness") == "LOAD-BEARING"
+    assert tu.rule_is_config_gated_off("rule_domain_notation_categ") is False  # shipped armed
+    assert RC._classify(0, 0, "rule_domain_notation_categ") == "DEAD"
+    assert RC._classify(5, 0, "rule_domain_notation_categ") == "REDUNDANT-HERE"
+    assert RC._classify(5, 2, "rule_domain_notation_categ") == "LOAD-BEARING"
 
 
 def test_a_gated_rule_that_somehow_fires_is_not_hidden():
@@ -659,8 +619,9 @@ def test_a_gated_rule_that_somehow_fires_is_not_hidden():
     """
     import tools.rule_coverage_report as RC
 
-    assert RC._classify(7, 3, "rule_short_garbage_witness") == "LOAD-BEARING"
-    assert RC._classify(7, 0, "rule_short_garbage_witness") == "REDUNDANT-HERE"
+    with tu.override_constants({"DOMAIN_NOTATION_CATEG": ""}):
+        assert RC._classify(7, 3, "rule_domain_notation_categ") == "LOAD-BEARING"
+        assert RC._classify(7, 0, "rule_domain_notation_categ") == "REDUNDANT-HERE"
 
 
 def test_inert_rules_do_not_make_the_tool_exit_non_zero():
@@ -672,9 +633,9 @@ def test_inert_rules_do_not_make_the_tool_exit_non_zero():
     import tools.rule_coverage_report as RC
 
     results = {
-        "rule_short_garbage_witness": {
+        "rule_domain_notation_categ": {
             "class": "INERT",
-            "gated_by": "SHORT_GARBAGE_WITNESS_ENABLE",
+            "gated_by": "DOMAIN_NOTATION_CATEG",
             "fire_count": 0,
             "fire_rate": 0.0,
             "decisive_count": 0,
@@ -703,8 +664,8 @@ def test_inert_rules_do_not_make_the_tool_exit_non_zero():
         RC._print_summary(results)
     printed = buf.getvalue()
     assert "1 INERT" in printed
-    assert "rule_short_garbage_witness" in printed
-    assert "SHORT_GARBAGE_WITNESS_ENABLE" in printed, "the summary must name the flag to re-run with"
+    assert "rule_domain_notation_categ" in printed
+    assert "DOMAIN_NOTATION_CATEG" in printed, "the summary must name the flag to re-run with"
     assert "DEAD rules (" not in printed, "an INERT rule must not be announced as retirable"
 
 

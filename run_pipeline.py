@@ -7,13 +7,12 @@ input documents and, at the end, merges every per-stage paradata log into
 ONE summary JSON. Supports three input formats, selected implicitly via
 --method (each method is tagged with the format it consumes):
 
-  ALTO XML (--method alto-tools|layoutreader|glm):
+  ALTO XML (--method alto-tools|layoutreader):
     1. page_split.py            ALTO/            -> PAGE_ALTO/        (split into pages)  [paradata]
     2. alto_stats_create.py     PAGE_ALTO/       -> <stats>.csv       (page statistics)   [paradata]
     3. extract text             <stats>.csv      -> PAGE_TXT*/        (text extraction)   [paradata]
          --method alto-tools  -> extract_ALTO_2_TXT.py        (PAGE_TXT/,     Apache-2.0)
          --method layoutreader-> extract_LytRdr_ALTO_2_TXT.py (PAGE_TXT_LR/,  CC BY-NC-SA 4.0)  [default]
-         --method glm         -> extract_LLM_ALTO_2_TXT.py    (PAGE_TXT_LLM/, glm-4)
 
   Generic JSON (--method json-keys):
     1. page_split.py            JSON/            -> PAGE_JSON/        (split into pages)  [paradata]
@@ -35,7 +34,7 @@ ONE summary JSON. Supports three input formats, selected implicitly via
 (#4) The classify stage reads its text input from the LANGID_TEXT_DIR env var,
 which this orchestrator sets to the SELECTED method's output directory. Without
 this, classify_TEXT always read the LayoutReader dir and silently ignored
-alto-tools / glm output.
+alto-tools output.
 
 Stage skipping (#6)
 -------------------
@@ -70,7 +69,7 @@ the ALTO methods' CSV. --source-origin reaches the split stage of any method.
 Usage
 -----
   python3 run_pipeline.py                        # all settings from config ([PIPELINE].METHOD)
-  python3 run_pipeline.py --method glm           # override just the extraction backend
+  python3 run_pipeline.py --method alto-tools    # override just the extraction backend
   python3 run_pipeline.py --method json-keys --input-dir data_samples/JSON  # generic JSON input
   python3 run_pipeline.py --method text-lines    # PDF/DOCX/TXT/... from [PIPELINE].INPUT_DIR_TEXT (#31)
   python3 run_pipeline.py --skip-split           # PAGE_ALTO already populated
@@ -110,7 +109,6 @@ STAGE_ORDER = ["split", "stats", "extract", "classify", "aggregate"]
 EXTRACT_METHODS = {
     "alto-tools": ("extract_ALTO_2_TXT.py", "OUTPUT_TXT", "./data_samples/PAGE_TXT", "alto"),
     "layoutreader": ("extract_LytRdr_ALTO_2_TXT.py", "OUTPUT_TXT_LR", "./data_samples/PAGE_TXT_LR", "alto"),
-    "glm": ("extract_LLM_ALTO_2_TXT.py", "OUTPUT_TXT_LLM", "./data_samples/PAGE_TXT_LLM", "alto"),
     "json-keys": ("extract_JSON_2_TXT.py", "OUTPUT_TXT_JSON", "./data_samples/PAGE_TXT_JSON", "json"),
     "text-lines": ("extract_TEXT_2_TXT.py", "OUTPUT_TXT_TEXT", "./data_samples/PAGE_TXT_TEXT", "text"),
 }

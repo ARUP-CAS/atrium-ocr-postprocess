@@ -21,7 +21,7 @@ Constants are read from `setup/config.txt` (sections `[CLASSIFY]` and `[TEXT_UTI
 - [Categorisation logic](#categorisation-logic): the ordered gates, rescues, band routing, the clamp
 - [Overrides and exception cases](#overrides-and-exception-cases)
 - [Foreign-language lines](#foreign-language-lines)
-- [Page-relative perplexity (default OFF)](#page-relative-perplexity-default-off)
+- [Short lines and the perplexity cap](#short-lines-and-the-perplexity-cap)
 - [Post-processing smoothing](#post-processing-smoothing)
 - [Worked examples](#worked-examples): one input through every step; each row is a test case
 - [Configuration invariants](#configuration-invariants)
@@ -224,10 +224,7 @@ argument, which has no effect on the value.
 >
 > **A listed word is never evidence of damage** (issue #30 Q5b, answered yes by @david-spacil and
 > @DanaKriv on 2026-10-01). Because a line made only of listed words has no gibberish and no
-> weirdness, `rule_short_garbage` (gate 6) cannot open on it; and the shape witness skips a
-> listed token in every clause, so it can never be the reason a line is convicted. Before the answer
-> it could: with `ssuti` listed and the witness on, `ssuti vfetennl` was `Trash` on `ssuti`'s
-> `initial_geminate` clause alone (probed 2026-09-22). The other words on a line are still read.
+> weirdness, `rule_short_garbage` (gate 6) cannot open on it. The other words on a line are still read.
 
 **Dynamic adjustments inside `compute_quality_score()` formula:**
 
@@ -304,12 +301,12 @@ relaxes each, and the [Decision record](../decisions/2026-10-categorization.md) 
 
 **Gate 6, the second witness.** `rule_short_garbage` is the only route in the short-line path that returns
 `Trash`. It convicts only when the score is under `CATEG_TRASH_SCORE_MAX + 0.35` (0.90) **and** a second
-witness holds: `_has_strong_garbage_evidence()` (below), or the *shape witness* `_has_shape_garbage_evidence()`.
-The witness is wired and measured but **ships off** (`SHORT_GARBAGE_WITNESS_ENABLE = false`, held with its
-companion floor `SHORT_GARBAGE_WITNESS_FLOOR = false`), so on most short diacritic-free lines no witness holds
-and the line is routed on. The gate reports `rule_short_garbage` whenever its *shape* matches, whether or not
-it convicts, so coverage counts are not conviction counts. This is the debt behind the accuracy note in the
-README (`oueussd` reads `Clear`); the measurements are in the [Decision record](../decisions/2026-10-categorization.md).
+witness holds: `_has_strong_garbage_evidence()` (below). On most short diacritic-free lines it does not, and the
+line is routed on. The gate reports `rule_short_garbage` whenever its *shape* matches, whether or not it convicts,
+so coverage counts are not conviction counts. This is the debt behind the accuracy note in the README (`oueussd`
+reads `Clear`). A second witness from the line's shape was measured and held; it is on the
+[`research` branch](https://github.com/ufal/atrium-ocr-postprocess/blob/research/docs/reference/categorization_rules.md#categorisation-logic), and the measurements are in the
+[Decision record](../decisions/2026-10-categorization.md).
 
 **Gate 7, short lines** (one or two words). In order:
 
@@ -427,7 +424,7 @@ categoriser flag and a `pp_*` flag can both be `True`, which is the trail from t
 |--------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Metadata marker, forgiven line | forwarded as `Process` even when short or letter-poor, instead of `Non-text` (see the [pre-filter](#pre-filter))                                                                                                                                            |
 | Anchor bypass, digit bypass    | forwarded as `Process` when real words are present, or when digits are more than 40 % of a line no earlier rule took                                                                                                                                        |
-| `[allowed]` word list          | a listed word (`setup/word_lists.txt`, matched exactly, case-folded) scores 0 weirdness, leaves the valid-word ratio's denominator like a unit, and **is never evidence of damage** (Q5b): it cannot be the reason a line is convicted by the shape witness |
+| `[allowed]` word list          | a listed word (`setup/word_lists.txt`, matched exactly, case-folded) scores 0 weirdness, leaves the valid-word ratio's denominator like a unit, and **is never evidence of damage** (Q5b)                                                                   |
 | Language tiers                 | see [Foreign-language lines](#foreign-language-lines)                                                                                                                                                                                                       |
 
 ### Document-level overrides
@@ -513,7 +510,7 @@ Pinned as `known_limit` cases in the walkthrough tests, so that fixing one shows
 None of these is a release fix: the category semantics are frozen for the AMČR pilot (decision of 2026-09-30
 on ocr-postprocess#2), and each would move categories over millions of lines. **After the pilot**, measure
 each candidate with `tools/corpus_change.py` (`reach`, then `recat` and `diff`) against the labelled sets in
-`tools/gold/` before adopting it:
+`tools/gold/` on the [`research` branch](https://github.com/ufal/atrium-ocr-postprocess/blob/research/tools/gold) before adopting it:
 
 1. German, English and French function words in the `[short_valid]` list of `setup/word_lists.txt` (the
    existing lever; no code change);
@@ -524,7 +521,7 @@ each candidate with `tools/corpus_change.py` (`reach`, then `recat` and `diff`) 
 
 ---
 
-## Page-relative perplexity (default OFF)
+## Short lines and the perplexity cap
 
 `SHORT_PPL_CAP` (850) caps perplexity for `wc <= 2`, and **the capped value is what is scored and what the
 `perplex` column holds** (the raw LM number is kept in `perplex_raw`). Since 850 is below `HARD_SWEEP_PPL_MIN`
@@ -539,46 +536,8 @@ language-ID confidence — and on this population confidence is anti-correlated 
 scores 0.9163 while `malakofauna` scores 0.56. Uncapped, real domain vocabulary is demoted around
 perplexity 3 000 while `oueussd` survives to 30 000.
 
-`apply_page_perplexity_blend()` in [classify_TEXT.py](../../classify_TEXT.py) instead reads a short line
-against **the long lines on its own page**, which is the comparison a human makes:
-
-```
-reference = median( perplex_raw of lines with word_count >= PAGE_PPL_LONG_MIN_WC )
-blended   = exp( w · ln(own) + (1 − w) · ln(reference) )        w = PAGE_PPL_BLEND_WEIGHT
-```
-
-Both choices carry weight. The reference is a **median** so one outlier cannot poison a page — a page
-containing a 6·10⁷ line still yields a reference near 39, where a mean would give 1.5·10⁷. And the
-averaging happens in **log space** because perplexity here spans six orders of magnitude; an arithmetic
-blend is simply the largest value. Fallback order is page → document → today's `SHORT_PPL_CAP`
-behaviour, unchanged.
-
-The pass runs immediately **before** `apply_document_postprocessing()` in both the live pipeline and the
-offline re-scorer, and re-scores the affected rows through `score_line(..., apply_short_cap=False)` — the
-smoothing pass only harmonises existing labels, it never recomputes a quality score. Without
-`apply_short_cap=False` the cap would pin every blended value back to 850 before a rule reads it
-(`TestBlendReachesTheRules` asserts that a category actually moves).
-
-| constant                  | default | role                                                                      |
-|---------------------------|---------|---------------------------------------------------------------------------|
-| `PAGE_PPL_BLEND_ENABLE`   | `false` | feature flag, **not** a tunable — deliberately absent from `SEARCH_SPACE` |
-| `PAGE_PPL_BLEND_WEIGHT`   | 0.5     | weight on the line's own perplexity                                       |
-| `PAGE_PPL_LONG_MIN_WC`    | 4       | minimum word count to count toward the reference                          |
-| `PAGE_PPL_MIN_LONG_LINES` | 3       | minimum long lines before a page reference is trusted                     |
-
-Two **CSV** columns support it (40 → 42): `perplex_raw`, the uncapped LM value — required because
-blending from the already-capped `perplex` would blend a constant, and it makes the blend re-tunable
-offline with no GPU — and `perplex_blend`, written only when the blend actually moved a value and left
-**blank** otherwise. Blending always reads `perplex_raw`, so repeated passes are a fixed point.
-
-> [!WARNING]
-> This is a **page-consistency prior, not a garbage detector**. On a mixed page it pulls a garbage token
-> toward its clean neighbours, and on a garbage page it pushes a clean token up. It also does **not**, on
-> its own, make it safe to gate `rule_short_garbage`: it clears `PPL_EXTREME_MIN` but not the lang gate
-> in front of it, so confidently-mislabelled garbage such as `oueussd` still escapes. The constants need
-> calibrating on a real ARÚP/ARUB run before the flag is turned on, and
-> `service/text_inference.py::_classify_lines` must be wired first — it holds a whole page, while
-> `_classify_line` is single-line by construction.
+A page-relative perplexity blend, which reads a short line against the long lines on its own page, was built
+and measured but never switched on; it is on the [`research` branch](https://github.com/ufal/atrium-ocr-postprocess/blob/research/docs/reference/categorization_rules.md#page-relative-perplexity-default-off).
 
 ---
 
@@ -588,8 +547,7 @@ After all lines of a document are classified and written to CSV, `apply_document
 [classify_TEXT.py](../../classify_TEXT.py) runs **four passes, in this order**. The offline re-scorer
 (`tools/recategorize_from_csv.py`) reuses the same function, so production output and offline re-measurement do
 not drift; the service does not run them (see [Who runs it](../categorization_logic.md#who-runs-it)). **Each pass changes `categ` only,
-never `quality_score`.** When `PAGE_PPL_BLEND_ENABLE` is on (default off), the page-relative perplexity blend
-re-scores short lines first.
+never `quality_score`.**
 
 **1. Identical-text vote (`pp_dedup`).** All occurrences of the same text in a document are harmonised to the
 **most common** category given to that text. *Why:* repeating strings are boilerplate (page headers, footers,
@@ -708,7 +666,7 @@ The pre-filter's own routes (`Empty`, `Non-text`, the repairs) are pinned in the
 | `Popis lokality ........`                                      | ces 0.8 · 300         | —                                                    | Clear    | `clear_threshold`  | the dots are filler after a clean entry (`rule_trailing_fill_rescue`): gate 4 lets it through                                                                                                                          |
 | `olie`                                                         | ces 0.5 · 900         | `short_garbage`                                      | Trash    | `trash_threshold`  | gate 6: one to three words, no Czech diacritics, FastText <= 0.75, and a second witness (its vowels make it `gibberish`)                                                                                               |
 | `olie`                                                         | ces 0.9 · 900         | `short_line`                                         | Clear    | `clear_threshold`  | the same word with FastText at 0.90: the language gate of gate 6 stays shut; gate 7 passes it                                                                                                                          |
-| `oueussd`                                                      | isl 0.9163 · 4820     | `short_garbage`, `short_line`                        | Clear    | `clear_threshold`  | **Known limit.** gate 6 opens but no second witness holds: the shape witness that would convict it ships OFF (`SHORT_GARBAGE_WITNESS_ENABLE`), so this reads `Clear`                                                   |
+| `oueussd`                                                      | isl 0.9163 · 4820     | `short_garbage`, `short_line`                        | Clear    | `clear_threshold`  | **Known limit.** gate 6 opens but no second witness holds, so this reads `Clear`                                                                                                                                       |
 | `xyzq`                                                         | ces 0.5 · 900         | `short_garbage`, `short_line`                        | Noisy    | `noisy_threshold`  | gate 7: a one- or two-word line never reaches the late gates; weirdness >= 0.40 is `Noisy`                                                                                                                             |
 | `ClAŕ,`                                                        | ces 0.4 · 850         | `short_garbage`                                      | Trash    | `trash_threshold`  | gate 6: nothing on the line passes the word test (valid-word ratio 0)                                                                                                                                                  |
 | `Praha`                                                        | ces 0.9 · 900         | `short_line`                                         | Clear    | `clear_threshold`  | gate 7: a clean word                                                                                                                                                                                                   |
@@ -752,8 +710,7 @@ PERPLEXITY_THRESHOLD_MAX`, and the nine `QS_WEIGHT_*` constants sum to a positiv
 `RuntimeError` naming the broken relation), **`classify_TEXT.py` exits before any model is loaded**, and
 `tools/recategorize_from_csv.py` rejects the candidate configuration. It is deliberately **not** run at import:
 `tests/test_config_constants.py` sets `SHORT_PPL_CAP` above the threshold on purpose to test the reader, and
-parameter sweeps vary constants through `ATRIUM_TEXT_UTILS_*`, so a research process must be able to import the
-module. Note that `CATEG_NOISY_SCORE_MAX` is only the start of the stored `Clear` band
+a process that varies constants through `ATRIUM_TEXT_UTILS_*` must be able to import the module. Note that `CATEG_NOISY_SCORE_MAX` is only the start of the stored `Clear` band
 ([Score clamping](#score-clamping-after-category-assignment)).
 
 **Where the original request (ocr-postprocess#1) landed.** Digits glued to letters and symbols inside words are

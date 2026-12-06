@@ -20,10 +20,8 @@ only when the script that uses them records it. For this repository:
 | Qwen2.5-0.5B (https://huggingface.co/Qwen/Qwen2.5-0.5B)                           | Apache-2.0      | conditional | perplexity scoring (default, `classify_TEXT.py`)                                            |
 | distilgpt2                                                                        | Apache-2.0      | conditional | perplexity scoring (English-only alternative)                                               |
 | **LayoutLMv3** through LayoutReader (https://huggingface.co/hantian/layoutreader) | CC BY-NC-SA 4.0 | conditional | LayoutReader text extraction (`extract_LytRdr_ALTO_2_TXT.py`) and `/process` on ALTO        |
-| GLM-4v-9b (https://huggingface.co/THUDM/glm-4v-9b)                                | glm-4           | conditional | generative OCR extraction (`extract_LLM_ALTO_2_TXT.py`)                                     |
 | **pypdfium2** (PDFium) — PDF text layers                                          | Apache-2.0 [^p] | conditional | text-lines PDF reading (`text_split.py`, `/process`)                                        |
 | **charset-normalizer** — encoding detection                                       | MIT             | conditional | text-lines non-UTF-8 plain text (`text_split.py`, `/process`)                               |
-| Clef, Clef-Flash, Strands Decider 2B — decision models                            | Apache-2.0      | conditional | decision-model experiments, parked during the AMČR pilot (`tools/decide_lines.py --decide`) |
 
 [^p]: pypdfium2 is dual-licensed Apache-2.0 **or** BSD-3-Clause; `para_licenses` does not parse SPDX `OR`, so it
 is recorded as Apache-2.0 (either is permissive). The text-lines readers use no other licensed component: DOCX,
