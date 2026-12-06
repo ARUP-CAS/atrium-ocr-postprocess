@@ -61,6 +61,10 @@ between pages, and a paradata file is named `<run_id>-<8 hex>_<program>.json` (t
 `<run_id>-<8 hex>_ocr-postprocess_pipeline-run.json`). From v2.0.2-beta a line's `lang` is ISO 639-1 (`cs`, not
 `ces_Latn`) and is left out for a language without a two-letter code.
 
+On the [`research` branch](https://github.com/ufal/atrium-ocr-postprocess/tree/research/data_samples) since 2.1.0-beta: PAGE_TXT_LLM/ (the GLM-4v method's page
+texts), DOC_LINE_CATEG_gpt/ and DOC_LINE_STATS_gpt/ (the distilgpt2 perplexity model's outputs) and the
+`arub_page_stats_SHORT.csv` / `arup_page_stats_SHORT.csv` excerpts.
+
 Directory roles mirror the batch pipeline: ALTO/ (source) -> PAGE_ALTO/ (page splits) -> PAGE_TXT* (text
 extraction) -> DOC_LINE_CATEG, DOC_LINE_STATS (classification + aggregation), with the Qwen2.5-0.5B perplexity model.
 

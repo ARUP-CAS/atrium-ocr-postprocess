@@ -1,5 +1,5 @@
 # 📓 atrium-ocr-postprocess — agent_dev_logs/DEVLOG.md (timeline index)
-> _OCR/ALTO post-processing and line categorization; the successor of atrium-alto-postprocess since 2026-10-01 (#56 there; the open issues were transferred and renumbered). Open issues: #4 (fine-tuning the quality model, deferred past the pilot phase) and #10 (decision models on ambiguous lines, opened 2026-11-06; a sub-issue of atrium-project#83; parked during the pilot phase since 2026-11-11) and #14 (the ATR's docproc as the builder's input, opened 2026-11-16; waits for the open ATR's field list). This repository's part of doc-schema-v2 (atrium-project#84, opened 2026-11-12): `plans/doc-schema-v2.plan.md` — the record builder and scorer from 12 November. #9 (the scheduled-smoke failure of 11-04, scipy) closed 2026-11-04; #8 closed 2026-10-26, #2 2026-10-22, #5 2026-10-20, #1 2026-10-16, #3 2026-10-13 and #6 2026-10-07 (the pairs of #1, #2, #6 and #8 removed 2026-11-19; #3's stays, cited by `setup/config.txt` and a test; #5's, cited by `plans/4.plan.md`). **Starting set of the pilot phase: v1.15.3-beta** (`9ab887a`, 2026-11-04; immutable, with `images.json`; atrium-project#77); **v1.15.4-beta** (11-06, the Galaxy entry point) · **v2.0.0-beta** (2026-11-28, `6008e0c`: record 2.0, the docproc builder, atrium-project#84's decisions; immutable, with `images.json`). `test` = `master` = the tag. Hub workflows pinned to `ff0a8ea` (`v1`). Latest entry: 2026-11-29 (#10: the DM command line re-based on record 2.0, not pushed). The entries of 2026-10-15 to 10-25 sit before the September ones (not reordered). #3's parameter stages after 2026-10-09, up to `v1.11.0-beta`, are recorded in its digest and plan, not here. Entries before 2026-10-01 use atrium-alto-postprocess's issue numbers._
+> _OCR/ALTO post-processing and line categorization; the successor of atrium-alto-postprocess since 2026-10-01 (#56 there; the open issues were transferred and renumbered). Open issues: #4 (fine-tuning the quality model, deferred past the pilot phase) and #10 (decision models on ambiguous lines, opened 2026-11-06; a sub-issue of atrium-project#83; parked during the pilot phase since 2026-11-11) and #14 (the ATR's docproc as the builder's input, opened 2026-11-16; waits for the open ATR's field list). This repository's part of doc-schema-v2 (atrium-project#84, opened 2026-11-12): `plans/doc-schema-v2.plan.md` — the record builder and scorer from 12 November. #9 (the scheduled-smoke failure of 11-04, scipy) closed 2026-11-04; #8 closed 2026-10-26, #2 2026-10-22, #5 2026-10-20, #1 2026-10-16, #3 2026-10-13 and #6 2026-10-07 (the pairs of #1, #2, #6 and #8 removed 2026-11-19; #3's stays, cited by `setup/config.txt` and a test; #5's, cited by `plans/4.plan.md`). **Starting set of the pilot phase: v1.15.3-beta** (`9ab887a`, 2026-11-04; immutable, with `images.json`; atrium-project#77); **v1.15.4-beta** (11-06, the Galaxy entry point) · **v2.0.0-beta** (2026-11-28, `6008e0c`: record 2.0, the docproc builder, atrium-project#84's decisions; immutable, with `images.json`). Then **v2.0.1-beta** (12-02) and **v2.0.2-beta** (12-04). `test` = `master` = `997230f`: the research split (#29), unreleased until 2.1.0-beta; `research` holds the experiments and takes the files `test` updated by name at each tag release. Hub workflows pinned to `0ba471d` (`v1`). Latest entry: 2026-12-06 (before 2.1.0-beta: the moved parts named with links; not pushed). The entries of 2026-10-15 to 10-25 sit before the September ones (not reordered). #3's parameter stages after 2026-10-09, up to `v1.11.0-beta`, are recorded in its digest and plan, not here. Entries before 2026-10-01 use atrium-alto-postprocess's issue numbers._
 > _Per-issue detail: `digests/{id}.digest.md` · `plans/{id}.plan.md` · `issues/` exports (source of truth). Cross-repo/hub history lives in `ufal/atrium-project/agent_dev_logs/DEVLOG.md` (deduplicated out of this file)._
 
 ## 2026-03-13
@@ -2528,4 +2528,21 @@ Documentation only; no code, test or configuration change.
 * **CI:** `max-skips` 9 → 3: the sweep-backend and decision-parity tests that skipped are gone.
 * **Branch:** `research` exists (`8d8ff74`, the `v2.0.2-beta` head); after this pull request merges it takes fixes
   from `test` file by file, never by merge or rebase.
+* **Not pushed.**
+
+## 2026-12-06 — before 2.1.0-beta: the moved parts named with their links
+
+* **Asked (the user, 12-06):** review `test`, `master` and `research` and close the gaps before 2.1.0-beta; `research`
+  never tracks `test` and takes the files `test` updated by name at each tag release.
+* **Found:** #29 merged as `997230f`, the tree of the prepared split; `research` (`0adc132`) synced from it by file,
+  no file lost, no old pin. The README did not mention `research`; `data_samples/README.md` did not name the moved
+  samples; the `v2.1.0-beta` row left out `data_samples/PAGE_TXT_LLM/`, the three `setup/*` files, `SWEEP_NOTES.md`
+  and `RULE_COVERAGE.md`.
+* **Docs:** the README's "On the `research` branch" section names every moved part with a link;
+  `data_samples/README.md` names the moved samples; the `v2.1.0-beta` row is complete and links the branch;
+  CONTRIBUTING's research section says how it is synced.
+* **Logs:** Status lines in plans 4 and 10 and digests 3, 4 and 10; a note in `doc-schema-v2.plan.md` (the GLM-4v
+  method is on `research`).
+* **The sync at each tag:** the pull request carries this repository's script, rehearsed with this branch standing in
+  for `v2.1.0-beta`.
 * **Not pushed.**

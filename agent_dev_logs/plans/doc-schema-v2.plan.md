@@ -1,5 +1,6 @@
 # Strategy — [atrium-project#84](https://github.com/ufal/atrium-project/issues/84) (doc-schema-v2): ocr-postprocess's part
 
+> _**Refreshed 2026-12-06 (evening)**: the GLM-4v method (`extract_LLM_ALTO_2_TXT.py`), named below, is on `research` since #29._
 > _**Refreshed 2026-11-30** (Status — 11-30: fail-fast fixes and the paradata file names, for v2.0.1-beta)._
 >
 > _**Refreshed 2026-11-29**: Status — 11-29 (the command line aligned with the service once more, #20; the skill branch, #21; in review)._

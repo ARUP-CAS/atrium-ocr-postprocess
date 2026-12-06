@@ -139,6 +139,34 @@ Open Marketplace record:
   built locally with `docker-compose.gpu.yml`. The batch classification and the LayoutReader reading order are
   slow without one.
 
+## On the `research` branch
+
+What left this tool's releases in 2.1.0-beta is on the
+[`research` branch](https://github.com/ufal/atrium-ocr-postprocess/tree/research), which has no CI, images or releases
+([CONTRIBUTING](CONTRIBUTING.md#the-research-branch) says how it is kept in step). The categories are unchanged.
+
+- **The GLM-4v method:** [`extract_LLM_ALTO_2_TXT.py`](https://github.com/ufal/atrium-ocr-postprocess/blob/research/extract_LLM_ALTO_2_TXT.py), `run_pipeline.py --method glm`,
+  the `LLM_*` settings and its [sample texts](https://github.com/ufal/atrium-ocr-postprocess/tree/research/data_samples/PAGE_TXT_LLM).
+- **The quality model** (#4, paused): [`tools/quality_model/`](https://github.com/ufal/atrium-ocr-postprocess/tree/research/tools/quality_model),
+  `setup/config_quality_model.txt`, `setup/requirements-finetune.txt`, `KOREKTOR_URL`.
+- **The parameter optimisation:** `tools/const_importance_sweep.py`, `run_optim_pipeline.sh`,
+  `importance_consensus.py`, `greedy_backward_elimination.py`, `run_ablation_study.py`, `ab_constant_eval.py`,
+  [`SWEEP_NOTES.md`](https://github.com/ufal/atrium-ocr-postprocess/blob/research/tools/SWEEP_NOTES.md), [`RULE_COVERAGE.md`](https://github.com/ufal/atrium-ocr-postprocess/blob/research/tools/RULE_COVERAGE.md),
+  `setup/requirements-sweep.txt`. The offline re-scorer stays.
+- **The dataset tools** with the gold sets: [`tools/gold/`](https://github.com/ufal/atrium-ocr-postprocess/tree/research/tools/gold), `build_annotation_sample.py`,
+  `build_annotation_pack.py`, `project_annotation.py`, `build_token_lexicon.py`, `ocr_neighbours.py`.
+- **The switches and reports of issue #30** (the short-line round): the shape witness, the token lexicon,
+  `QUALITY_VOCABULARY_ENABLE`, `STRIP_SYMBOL_GLYPHS` and the page-relative perplexity blend, all shipped off, in
+  [`text_util.py`](https://github.com/ufal/atrium-ocr-postprocess/blob/research/text_util.py) and
+  [`setup/config.txt`](https://github.com/ufal/atrium-ocr-postprocess/blob/research/setup/config.txt);
+  [`docs/issue30/`](https://github.com/ufal/atrium-ocr-postprocess/tree/research/docs/issue30),
+  `short_garbage_witness_report.py`, `issue30_perplex_report.py`.
+- **The decision-model line tool** (#10, parked with atrium-project#83): [`tools/decide_lines.py`](https://github.com/ufal/atrium-ocr-postprocess/blob/research/tools/decide_lines.py),
+  `decision_client.py`, [`decisions/`](https://github.com/ufal/atrium-ocr-postprocess/tree/research/decisions).
+- **Research outputs:** the distilgpt2 samples [`DOC_LINE_CATEG_gpt/`](https://github.com/ufal/atrium-ocr-postprocess/tree/research/data_samples/DOC_LINE_CATEG_gpt) and
+  `DOC_LINE_STATS_gpt/`, the short page-statistics tables and their check (`tools/page_stats_check.py`,
+  `page_stats_rerun.sh`).
+
 ## Documentation
 
 | For                 | To                                                   | Read                                                                                 |
