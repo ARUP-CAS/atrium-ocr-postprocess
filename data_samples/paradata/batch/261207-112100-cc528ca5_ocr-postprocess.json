@@ -1,0 +1,135 @@
+{
+  "schema_version": "3.0",
+  "program": "ocr-postprocess",
+  "tool_version": "v2.0.2-beta",
+  "repository": "https://github.com/ufal/atrium-ocr-postprocess",
+  "runner_ref": "ccc9d5db7fbf262e20249f25f8d59bce892358f5",
+  "docker_image": "",
+  "python_version": "3.11.4 (main, Jul 26 2023, 14:53:35) [GCC 11.3.0]",
+  "run_id": "261207-112100",
+  "run_uuid": "urn:uuid:cc528ca5-19a4-4053-9907-a8246ac2f0cb",
+  "run_agent": "",
+  "action_status": "completed",
+  "start_time": "2026-12-07T11:21:00.946823+00:00",
+  "end_time": "2026-12-07T11:21:36.767481+00:00",
+  "duration_seconds": 35.821,
+  "config": {
+    "script": "extract_LytRdr_ALTO_2_TXT",
+    "method": "layoutreader",
+    "lr_model": "hantian/layoutreader",
+    "n_workers": 1
+  },
+  "parameters": {
+    "reading_order": "layoutreader",
+    "ocr_engine": "layoutreader:hantian/layoutreader"
+  },
+  "inputs": [
+    {
+      "name": "test_alto_stats.csv",
+      "sha512": "3a1058b0b3cf72fce0dd17b245c1a10b8793ba7e6d08762511f460b4cbfd533112daa799000c28f969165f0beec9d369ab29ce03dbb32895bcf84563535b1c48",
+      "stored": false
+    },
+    {
+      "name": "CTX000000001-1.alto.xml",
+      "sha512": "8745b706a26b04074c545055511b18e7e7be49c154af17c9bb172c0b261b6db770ea8cb94a0c9af80a0747cccf557f3f5d6a38311e30dfc1f3600b17130b27e1",
+      "stored": false
+    },
+    {
+      "name": "CTX000000001-2.alto.xml",
+      "sha512": "cb663dffe183c065f4bba35d0ae1606f1705d79ce5ed660b1bfd7e6de66d35da2176da274517e4afc19d8faca21f3bbcd0b8acf0ca974ed62ad19ea792812d0f",
+      "stored": false
+    },
+    {
+      "name": "CTX000000002-1.alto.xml",
+      "sha512": "b4bb3e3cac0f4a3d7eeda0ad87ec5784ac513f803b123aded08874d566efe9dc2c2c1df6af742fd0f5ce0f7bf20faab4b2ab8c13b2b623c440a5a012b52253d6",
+      "stored": false
+    },
+    {
+      "name": "CTX000000002-2.alto.xml",
+      "sha512": "b91fe04d921671f8452deb81c1aed6ff41350d65d5359a6cf94f139193e18c22f4393c21aaf3d182d7ba892ae7a1f351414494b470f7d9430d86211f541352f4",
+      "stored": false
+    },
+    {
+      "name": "CTX000000002-3.alto.xml",
+      "sha512": "fbe33c4787639a4fa078aa5a299cb3aa18e5fec51c299fcfd965918f0d4e280602e878e516845cb072afa7ecd96cb32271830219e997a2a82022bf8023b731e1",
+      "stored": false
+    },
+    {
+      "name": "CTX000000002-4.alto.xml",
+      "sha512": "c0831d1662666f8a80a2e80fab7726137248b405569fd03c06cd4596d5f1a1d19df8f31bea7ac45f800786993b1175bd861f8b67d21de3c9b938a3f962267c6e",
+      "stored": false
+    },
+    {
+      "name": "CTX000000003-1.alto.xml",
+      "sha512": "58508ca7efcd7334088c90ff197b3eae46d1c4f1da2f89dcbe8e8b6375bb2fdeb779356c38ab1d3342881b54d83bd70402e7a2c4c747999b733728f79de0f438",
+      "stored": false
+    }
+  ],
+  "outputs": [
+    {
+      "name": "CTX000000001-1.txt",
+      "sha512": "61893a01597bc7b456f804266dd924b32566e78308c62673e769730e574fca2dc7df0ab1a66d0cbb20a8e37e11ad925731fb99f10dd2da464421c10d2d559541",
+      "stored": false
+    },
+    {
+      "name": "CTX000000001-2.txt",
+      "sha512": "4ed5074641d4ac6a6d786f92ef65e47d3f1eee40292674d5e038ea18cf8e502ebe8fe8d3faf5dcfff0b9b4e8905720e8dbb9311fe36f037dd06e150db1080cd4",
+      "stored": false
+    },
+    {
+      "name": "CTX000000002-1.txt",
+      "sha512": "08b64fea9d3cd92ed9fc2e9823a28fe7c4fb1fe373b19dae74fb4b6f62fc2211cc1f5df1b2db05b7826881ca50a7e60b8a39a0cf0bd0e8825a5151772d2d3cac",
+      "stored": false
+    },
+    {
+      "name": "CTX000000002-2.txt",
+      "sha512": "e829f04d131143874a831b3418bdb23c935fbde592122e022aa920a1230b5a326ed1d76d6030184a4f5006591febb52b6ea326e7ded27ebfb81bf36049a7466d",
+      "stored": false
+    },
+    {
+      "name": "CTX000000002-3.txt",
+      "sha512": "14eee48c7f1becd87f50128e7722ec342e58301ddf9bcd054c0c39275a2bf88ccfb77d53b272c2332beb113ff201f309f8502ff77a8c32905a9bfc0a1455cd82",
+      "stored": false
+    },
+    {
+      "name": "CTX000000002-4.txt",
+      "sha512": "8ca17345fafae6744e30b04191f916265afc7ab5411bf35d753e6195509c6c7a71c0aef7eb56244de65431b2e2eb4ac771b2920756e8f9da1d65f507aceba596",
+      "stored": false
+    },
+    {
+      "name": "CTX000000003-1.txt",
+      "sha512": "e54c4dae2903299a1510be4d5e8982bf258214e9c88a7955bbffff7b10c0fbad3bf48f1155fd495114eed8298a45780b2a6fb04df9ea1fdbd18b1af262eba45d",
+      "stored": false
+    }
+  ],
+  "components": [
+    {
+      "name": "alto_tools",
+      "license": "Apache-2.0",
+      "license_url": "https://www.apache.org/licenses/LICENSE-2.0"
+    },
+    {
+      "name": "fasttext",
+      "license": "CC BY-NC 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-nc/4.0/"
+    },
+    {
+      "name": "layoutlmv3",
+      "license": "CC BY-NC-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+    }
+  ],
+  "statistics": {
+    "input_files_total": 7,
+    "successfully_processed": 7,
+    "skipped_files": 0,
+    "output_counts_by_type": {
+      "txt": 7
+    },
+    "performance_per_minute": {
+      "txt": 11.7251
+    }
+  },
+  "skipped_files_detail": [],
+  "limits": []
+}

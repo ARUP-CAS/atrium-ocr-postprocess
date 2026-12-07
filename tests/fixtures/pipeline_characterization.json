@@ -306,18 +306,18 @@
     ],
     "CTX000000001:1:2": [
       "Clear",
-      0.968,
+      0.9678,
       "clear_threshold"
     ],
     "CTX000000001:2:1": [
       "Clear",
-      0.9751,
-      "clear_threshold"
+      0.9752,
+      "lowppl_clear"
     ],
     "CTX000000001:2:2": [
       "Clear",
-      0.9607,
-      "clear_threshold"
+      0.9608,
+      "lowppl_clear"
     ],
     "CTX000000002:1:1": [
       "Clear",
@@ -331,7 +331,7 @@
     ],
     "CTX000000002:1:3": [
       "Clear",
-      0.9639,
+      0.9636,
       "clear_threshold"
     ],
     "CTX000000002:2:1": [
@@ -366,7 +366,7 @@
     ],
     "CTX000000003:1:1": [
       "Clear",
-      0.9045,
+      0.9013,
       "clear_threshold"
     ],
     "CTX000000003:1:2": [

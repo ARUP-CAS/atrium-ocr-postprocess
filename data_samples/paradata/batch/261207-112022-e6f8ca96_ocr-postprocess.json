@@ -1,18 +1,18 @@
 {
   "schema_version": "3.0",
   "program": "ocr-postprocess",
-  "tool_version": "v2.0.0-beta",
+  "tool_version": "v2.0.2-beta",
   "repository": "https://github.com/ufal/atrium-ocr-postprocess",
-  "runner_ref": "b67f3ca1b1f9669d4dd131ba71f125741fc4599a",
+  "runner_ref": "ccc9d5db7fbf262e20249f25f8d59bce892358f5",
   "docker_image": "",
   "python_version": "3.11.4 (main, Jul 26 2023, 14:53:35) [GCC 11.3.0]",
-  "run_id": "261128-110045",
-  "run_uuid": "urn:uuid:ca2051bf-bf91-4dde-acb1-73768f7b2327",
+  "run_id": "261207-112022",
+  "run_uuid": "urn:uuid:e6f8ca96-4672-49b2-816c-939ab84d095a",
   "run_agent": "",
   "action_status": "completed",
-  "start_time": "2026-11-28T11:00:45.106422+00:00",
-  "end_time": "2026-11-28T11:00:45.169160+00:00",
-  "duration_seconds": 0.063,
+  "start_time": "2026-12-07T11:20:22.058729+00:00",
+  "end_time": "2026-12-07T11:20:22.169414+00:00",
+  "duration_seconds": 0.111,
   "config": {
     "script": "page_split"
   },
@@ -91,7 +91,7 @@
       "xml": 7
     },
     "performance_per_minute": {
-      "xml": 6694.5073
+      "xml": 3794.5521
     }
   },
   "skipped_files_detail": [],

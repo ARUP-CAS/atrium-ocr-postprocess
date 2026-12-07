@@ -19,7 +19,7 @@
         "height": 841.89,
         "unit": "pt"
       },
-      "quality_score": 0.9422,
+      "quality_score": 0.9426,
       "quality_band": "Clear"
     },
     {
@@ -31,7 +31,7 @@
         "height": 841.89,
         "unit": "pt"
       },
-      "quality_score": 0.9365,
+      "quality_score": 0.9366,
       "quality_band": "Clear"
     },
     {
@@ -43,8 +43,7 @@
         "height": 841.89,
         "unit": "pt"
       },
-      "quality_score": 0.8886,
-      "quality_band": "Clear"
+      "quality_band": "Trash"
     },
     {
       "page_index": 4,
@@ -53,7 +52,7 @@
     }
   ],
   "content": {
-    "text": "Zpráva o výzkumu\nSonda S1 byla vyhloubena u severní hradby.\nV hloubce 40 cm se objevila kulturní vrstva.\n1\nNálezy jsou uloženy v depozitáři.\nInventární čísla 12–48.\nPodpis vedoucího výzkumu\nObr. 1 ukazuje plán sondy.\nS1  M 1:50\nObr. 1: Plán sondy S1"
+    "text": "Zpráva o výzkumu\nSonda S1 byla vyhloubena u severní hradby.\nV hloubce 40 cm se objevila kulturní vrstva.\n\n1\n\nNálezy jsou uloženy v depozitáři.\nInventární čísla 12–48.\n\nPodpis vedoucího výzkumu\n\nObr. 1 ukazuje plán sondy.\n\nS1  M 1:50\n\nObr. 1: Plán sondy S1"
   },
   "lines": [
     {
@@ -70,8 +69,8 @@
         78.0
       ],
       "categ": "Clear",
-      "quality_score": 0.9304,
-      "lang": "ces_Latn"
+      "quality_score": 0.9305,
+      "lang": "cs"
     },
     {
       "page": "1",
@@ -87,8 +86,8 @@
         112.0
       ],
       "categ": "Clear",
-      "quality_score": 0.9307,
-      "lang": "ces_Latn"
+      "quality_score": 0.9314,
+      "lang": "cs"
     },
     {
       "page": "1",
@@ -104,8 +103,8 @@
         126.0
       ],
       "categ": "Clear",
-      "quality_score": 0.9654,
-      "lang": "ces_Latn"
+      "quality_score": 0.9658,
+      "lang": "cs"
     },
     {
       "page": "1",
@@ -138,7 +137,7 @@
       ],
       "categ": "Clear",
       "quality_score": 0.9688,
-      "lang": "ces_Latn"
+      "lang": "cs"
     },
     {
       "page": "2",
@@ -154,8 +153,8 @@
         130.0
       ],
       "categ": "Clear",
-      "quality_score": 0.9042,
-      "lang": "ces_Latn"
+      "quality_score": 0.9045,
+      "lang": "cs"
     },
     {
       "page": "2",
@@ -172,8 +171,8 @@
       ],
       "unit": "block",
       "categ": "Clear",
-      "quality_score": 0.9799,
-      "lang": "ces_Latn"
+      "quality_score": 0.9801,
+      "lang": "cs"
     },
     {
       "page": "3",
@@ -188,9 +187,9 @@
         260.0,
         72.0
       ],
-      "categ": "Clear",
-      "quality_score": 0.9001,
-      "lang": "ces_Latn"
+      "categ": "Trash",
+      "quality_score": 0.8987,
+      "lang": "cs"
     },
     {
       "page": "3",
@@ -222,26 +221,27 @@
         230.0,
         432.0
       ],
-      "categ": "Clear",
-      "quality_score": 0.8771,
-      "lang": "slk_Latn"
+      "categ": "Trash",
+      "quality_score": 0.8758,
+      "lang": "sk"
     }
   ],
   "quality_summary": {
     "pages": {
       "total": 4,
       "empty": 1,
-      "scored": 3,
-      "mean": 0.9224,
-      "median": 0.9365,
-      "min": 0.8886,
-      "max": 0.9422
+      "scored": 2,
+      "mean": 0.9396,
+      "median": 0.9396,
+      "min": 0.9366,
+      "max": 0.9426
     },
     "lines": {
       "total": 10,
       "by_categ": {
-        "Clear": 7,
-        "Non-text": 1
+        "Clear": 5,
+        "Non-text": 1,
+        "Trash": 2
       },
       "block_units": 2
     }

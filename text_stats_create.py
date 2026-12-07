@@ -211,7 +211,7 @@ def main(argv=None) -> int:
             out_dir = os.path.dirname(os.path.abspath(args.output))
             os.makedirs(out_dir, exist_ok=True)
             with open(args.output, "w", encoding="utf-8", newline="") as fh:
-                writer = csv.DictWriter(fh, fieldnames=COLUMNS)
+                writer = csv.DictWriter(fh, fieldnames=COLUMNS, lineterminator="\n")
                 writer.writeheader()
                 writer.writerows(rows)
         except OSError as exc:

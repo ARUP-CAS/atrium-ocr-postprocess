@@ -579,7 +579,7 @@ def cmd_diff(args: argparse.Namespace) -> int:
         gzip.open(page_path, "wt", encoding="utf-8", newline="") if page_path else nullcontext() as fp,
         ProcessPoolExecutor(max_workers=args.workers) as ex,
     ):
-        writer = csv.writer(fh)
+        writer = csv.writer(fh, lineterminator="\n")
         writer.writerow(CHANGE_FIELDS)
         page_writer = csv.writer(fp) if fp is not None else None
         if page_writer is not None:
@@ -943,7 +943,7 @@ def cmd_score(args: argparse.Namespace) -> int:
     prefix.parent.mkdir(parents=True, exist_ok=True)
     Path(f"{prefix}_score.json").write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
     with open(f"{prefix}_groups.csv", "w", encoding="utf-8", newline="") as fh:
-        w = csv.writer(fh)
+        w = csv.writer(fh, lineterminator="\n")
         w.writerow(["key", "text", "lines", "label", "transitions"])
         for key, g in sorted(groups.items(), key=lambda kv: (-kv[1]["lines"], kv[0])):
             w.writerow(
@@ -1054,7 +1054,7 @@ def cmd_pack(args: argparse.Namespace) -> int:
 
     def write(name: str, fields: Sequence[str], data: list[dict]) -> None:
         with open(out / name, "w", encoding="utf-8", newline="") as fh:
-            w = csv.DictWriter(fh, fieldnames=fields)
+            w = csv.DictWriter(fh, fieldnames=fields, lineterminator="\n")
             w.writeheader()
             w.writerows(data)
 
@@ -1708,7 +1708,7 @@ def cmd_reach(args: argparse.Namespace) -> int:
         page_agg = {arm: _page_side() for arm in arms}
         page_pairs = {pl: _page_change() for pl in pair_labels}
     try:
-        writers = {pl: csv.writer(fh) for pl, fh in handles.items()}
+        writers = {pl: csv.writer(fh, lineterminator="\n") for pl, fh in handles.items()}
         for key, w in writers.items():
             if not key.startswith("page:"):
                 w.writerow(CHANGE_FIELDS)

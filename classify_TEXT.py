@@ -566,7 +566,7 @@ def write_rows_to_doc(output_dir: Path, file_id: str, rows: list):
     file_exists = out_path.exists()
 
     with open(out_path, "a", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f)
+        writer = csv.writer(f, lineterminator="\n")
         if not file_exists:
             writer.writerow(CSV_HEADER)
         writer.writerows(rows)

@@ -1,0 +1,95 @@
+{
+  "schema_version": "3.0",
+  "program": "ocr-postprocess",
+  "tool_version": "v2.0.2-beta",
+  "repository": "https://github.com/ufal/atrium-ocr-postprocess",
+  "runner_ref": "ccc9d5db7fbf262e20249f25f8d59bce892358f5",
+  "docker_image": "",
+  "python_version": "3.11.4 (main, Jul 26 2023, 14:53:35) [GCC 11.3.0]",
+  "run_id": "261207-112236",
+  "run_uuid": "urn:uuid:27fbb3f6-121c-464a-a790-42385966d660",
+  "run_agent": "",
+  "action_status": "completed",
+  "start_time": "2026-12-07T11:22:36.139725+00:00",
+  "end_time": "2026-12-07T11:22:36.337800+00:00",
+  "duration_seconds": 0.198,
+  "config": {
+    "standard_cols": [
+      "Clear",
+      "Empty",
+      "Noisy",
+      "Non-text",
+      "Trash"
+    ]
+  },
+  "parameters": {},
+  "inputs": [
+    {
+      "name": "config.txt",
+      "sha512": "416d56943c3eaea62bb74b426dcce0ede05ad8c46830d6067af27e8962c563cebc1597e45f09cc657956697ed2d066d54f523a7e5938cd7d9027bad192025155",
+      "stored": false
+    },
+    {
+      "name": "CTX000000001.csv",
+      "sha512": "a06604fb99af1467c009c11358a87a0304151b034b194bd3bc7328e07caa83b3135a9de105e93e195f99802e69348b74f28c03dddafab5dfc1ec6603070d7c97",
+      "stored": false
+    },
+    {
+      "name": "CTX000000002.csv",
+      "sha512": "2bdabcb3edf2e66305c85d195ed7879ad9bc9192a88b650b98306ea6da6d6a9b555b46ca5fae9360a0a94b0f6bb45a7904dabcf16d9fe472ebecbad8f84a45df",
+      "stored": false
+    },
+    {
+      "name": "CTX000000003.csv",
+      "sha512": "381262ddb81b444991053c12b4fc0b529ac8407154838ff1b7338760a04cbdf7a3cc87aa2a1d69147cc73b879f8f3853803efb2806960d020603372781c10fef",
+      "stored": false
+    }
+  ],
+  "outputs": [
+    {
+      "name": "stats_CTX000000002.csv",
+      "sha512": "d778ec825cc81fba0b4767d5a4a0070353ad10f3cdb2ab475c7172030d8b702a84e3acb0ead996ad564ec64cd57d1b9f45aff89566dc40c49718d7d69c81f736",
+      "stored": false
+    },
+    {
+      "name": "stats_CTX000000001.csv",
+      "sha512": "c9f9415b584204ae3a313e9c4124e9e289200127624f0ffd9e5a8064d42e0bc9f49bee538f0eb57c34c12deacc61b3376220c6477a953cb3e2666c44bb3fd018",
+      "stored": false
+    },
+    {
+      "name": "stats_CTX000000003.csv",
+      "sha512": "7d6ab28b3fc8d1f66de6c984438f302a34f285dbdf1105f287c3b548f8782c8bc99a1f3609c432d46a09dea996ba28a27c450df9304ad42c934da5affdeed4be",
+      "stored": false
+    },
+    {
+      "name": "samples_page_stats.csv",
+      "sha512": "dead6dde120be74f528d4a735653d4eae3a16d4504980ab8a51ef28b2d346c9e15e7c8a7beb5494a334d85cdd597869c034f65beccaad9a8120b489875c5339d",
+      "stored": false
+    }
+  ],
+  "components": [
+    {
+      "name": "alto_tools",
+      "license": "Apache-2.0",
+      "license_url": "https://www.apache.org/licenses/LICENSE-2.0"
+    },
+    {
+      "name": "fasttext",
+      "license": "CC BY-NC 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-nc/4.0/"
+    }
+  ],
+  "statistics": {
+    "input_files_total": 3,
+    "successfully_processed": 3,
+    "skipped_files": 0,
+    "output_counts_by_type": {
+      "csv": 3
+    },
+    "performance_per_minute": {
+      "csv": 908.7467
+    }
+  },
+  "skipped_files_detail": [],
+  "limits": []
+}

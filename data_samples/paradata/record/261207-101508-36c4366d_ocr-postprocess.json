@@ -1,44 +1,54 @@
 {
   "schema_version": "3.0",
   "program": "ocr-postprocess",
-  "tool_version": "v2.0.0-beta",
+  "tool_version": "v2.0.2-beta",
   "repository": "https://github.com/ufal/atrium-ocr-postprocess",
-  "runner_ref": "b67f3ca1b1f9669d4dd131ba71f125741fc4599a",
+  "runner_ref": "205782180be49a33f4c59f52d952b51d5c94914b",
   "docker_image": "",
-  "python_version": "3.11.4 (main, Jul 26 2023, 14:53:35) [GCC 11.3.0]",
-  "run_id": "261128-110028",
-  "run_uuid": "urn:uuid:dc4a0b9c-1a5c-48b5-96c1-a879eacb399b",
+  "python_version": "3.11.18 (main, Oct 26 2026, 15:28:55) [GCC 13.3.0]",
+  "run_id": "261207-101508",
+  "run_uuid": "urn:uuid:36c4366d-e18b-43ab-9f15-a5a8f2e0eb99",
   "run_agent": "",
   "action_status": "completed",
-  "start_time": "2026-11-28T11:00:28.726428+00:00",
-  "end_time": "2026-11-28T11:00:30.002268+00:00",
-  "duration_seconds": 1.276,
+  "start_time": "2026-12-07T10:15:08.669590+00:00",
+  "end_time": "2026-12-07T10:15:09.831662+00:00",
+  "duration_seconds": 1.162,
   "config": {
     "command": "build_record",
     "score": true
   },
   "parameters": {
-    "docproc_version": "1.1",
-    "scored": true
+    "docproc_version": "1.0",
+    "scored": true,
+    "atr_pages": [
+      2
+    ]
   },
   "inputs": [
     {
       "name": "atr/docproc-json",
-      "sha512": "b6917ce15941df279d592c344434631b98600d8e251c18545e27fee3c5771ead646b680e1bdd8acb45cad0e4cb9f88d35fac8bd5f9a577f516313622f73316e6",
+      "sha512": "0e77ce5d1677c4f5255ec95e4a3e150bc522f3a034ab329d9c198f47ab5c8bd97245555dd821d26d2ab05a6b0fa66f20618314d9624869acadb7952e98bb7e71",
       "media_type": "application/json",
       "stored": true
+    },
+    {
+      "name": "atr/docproc-json",
+      "sha512": "4dd24f04dea6d787b23604d885ab3ea65906ccd81c716b6162e6fd54bbc1fffb0bec9ba16e9e68050a883dd0ccaf710b64a5e8c8b3e4842fd79f2978cb97970c",
+      "media_type": "application/json",
+      "stored": false
     }
   ],
   "outputs": [
     {
       "name": "atrium/document-json",
-      "sha512": "bd9a50834b08fbfce4d37ef76ab27eaa630a3a1541b7df81571879cb5da6a0a011bcaeaf761be8f5e62dea897b5f45f90f1aa3bbb80c1846e665050f4f1c2784",
+      "sha512": "3e113b6b412b83b90b7d149628cf8480a64046badb3b6970116f1d35557646296bd69ef7b37aca83ee46e6dd0d6dd228c0962617997eb6ac773a9f6bfa961059",
       "media_type": "application/json",
       "stored": true,
       "record_fields": {
         "source": [
           "origin",
-          "page_count"
+          "page_count",
+          "language"
         ],
         "pages": [
           "page_index",
@@ -58,7 +68,8 @@
           "bbox",
           "categ",
           "quality_score",
-          "lang"
+          "lang",
+          "unit"
         ],
         "content": [
           "text"

@@ -1,33 +1,23 @@
 {
   "schema_version": "3.0",
   "program": "ocr-postprocess",
-  "tool_version": "v2.0.0-beta",
+  "tool_version": "v2.0.2-beta",
   "repository": "https://github.com/ufal/atrium-ocr-postprocess",
-  "runner_ref": "b67f3ca1b1f9669d4dd131ba71f125741fc4599a",
+  "runner_ref": "ccc9d5db7fbf262e20249f25f8d59bce892358f5",
   "docker_image": "",
   "python_version": "3.11.4 (main, Jul 26 2023, 14:53:35) [GCC 11.3.0]",
-  "run_id": "261128-110055",
-  "run_uuid": "urn:uuid:134032c6-8996-48d8-92f0-73673bb2d3a2",
+  "run_id": "261207-112026",
+  "run_uuid": "urn:uuid:d6458d1f-3538-4721-9fea-c47663152c4b",
   "run_agent": "",
   "action_status": "completed",
-  "start_time": "2026-11-28T11:00:55.283183+00:00",
-  "end_time": "2026-11-28T11:01:14.078179+00:00",
-  "duration_seconds": 18.795,
+  "start_time": "2026-12-07T11:20:26.737643+00:00",
+  "end_time": "2026-12-07T11:20:26.831499+00:00",
+  "duration_seconds": 0.094,
   "config": {
-    "script": "extract_LytRdr_ALTO_2_TXT",
-    "method": "layoutreader",
-    "lr_model": "hantian/layoutreader",
-    "n_workers": 1
+    "script": "alto_stats_create"
   },
-  "parameters": {
-    "ocr_engine": "layoutreader:hantian/layoutreader"
-  },
+  "parameters": {},
   "inputs": [
-    {
-      "name": "test_alto_stats.csv",
-      "sha512": "f384cf5a8172689326953a1b0debe6d61b327000375f9fb472f8d5f327f0582751aa73296e15eaf4f0c6460a02b3e6e369b94e7df1675ecf1a4170b2a1fa5b03",
-      "stored": false
-    },
     {
       "name": "CTX000000001-1.alto.xml",
       "sha512": "8745b706a26b04074c545055511b18e7e7be49c154af17c9bb172c0b261b6db770ea8cb94a0c9af80a0747cccf557f3f5d6a38311e30dfc1f3600b17130b27e1",
@@ -66,38 +56,8 @@
   ],
   "outputs": [
     {
-      "name": "CTX000000001-1.txt",
-      "sha512": "61893a01597bc7b456f804266dd924b32566e78308c62673e769730e574fca2dc7df0ab1a66d0cbb20a8e37e11ad925731fb99f10dd2da464421c10d2d559541",
-      "stored": false
-    },
-    {
-      "name": "CTX000000001-2.txt",
-      "sha512": "4ed5074641d4ac6a6d786f92ef65e47d3f1eee40292674d5e038ea18cf8e502ebe8fe8d3faf5dcfff0b9b4e8905720e8dbb9311fe36f037dd06e150db1080cd4",
-      "stored": false
-    },
-    {
-      "name": "CTX000000002-1.txt",
-      "sha512": "08b64fea9d3cd92ed9fc2e9823a28fe7c4fb1fe373b19dae74fb4b6f62fc2211cc1f5df1b2db05b7826881ca50a7e60b8a39a0cf0bd0e8825a5151772d2d3cac",
-      "stored": false
-    },
-    {
-      "name": "CTX000000002-2.txt",
-      "sha512": "e829f04d131143874a831b3418bdb23c935fbde592122e022aa920a1230b5a326ed1d76d6030184a4f5006591febb52b6ea326e7ded27ebfb81bf36049a7466d",
-      "stored": false
-    },
-    {
-      "name": "CTX000000002-3.txt",
-      "sha512": "14eee48c7f1becd87f50128e7722ec342e58301ddf9bcd054c0c39275a2bf88ccfb77d53b272c2332beb113ff201f309f8502ff77a8c32905a9bfc0a1455cd82",
-      "stored": false
-    },
-    {
-      "name": "CTX000000002-4.txt",
-      "sha512": "8ca17345fafae6744e30b04191f916265afc7ab5411bf35d753e6195509c6c7a71c0aef7eb56244de65431b2e2eb4ac771b2920756e8f9da1d65f507aceba596",
-      "stored": false
-    },
-    {
-      "name": "CTX000000003-1.txt",
-      "sha512": "e54c4dae2903299a1510be4d5e8982bf258214e9c88a7955bbffff7b10c0fbad3bf48f1155fd495114eed8298a45780b2a6fb04df9ea1fdbd18b1af262eba45d",
+      "name": "test_alto_stats.csv",
+      "sha512": "3a1058b0b3cf72fce0dd17b245c1a10b8793ba7e6d08762511f460b4cbfd533112daa799000c28f969165f0beec9d369ab29ce03dbb32895bcf84563535b1c48",
       "stored": false
     }
   ],
@@ -111,11 +71,6 @@
       "name": "fasttext",
       "license": "CC BY-NC 4.0",
       "license_url": "https://creativecommons.org/licenses/by-nc/4.0/"
-    },
-    {
-      "name": "layoutlmv3",
-      "license": "CC BY-NC-SA 4.0",
-      "license_url": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
     }
   ],
   "statistics": {
@@ -123,10 +78,10 @@
     "successfully_processed": 7,
     "skipped_files": 0,
     "output_counts_by_type": {
-      "txt": 7
+      "csv": 7
     },
     "performance_per_minute": {
-      "txt": 22.3464
+      "csv": 4474.9403
     }
   },
   "skipped_files_detail": [],

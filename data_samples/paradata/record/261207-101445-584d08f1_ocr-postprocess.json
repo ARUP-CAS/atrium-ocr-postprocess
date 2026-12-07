@@ -1,18 +1,18 @@
 {
   "schema_version": "3.0",
   "program": "ocr-postprocess",
-  "tool_version": "v2.0.0-beta",
+  "tool_version": "v2.0.2-beta",
   "repository": "https://github.com/ufal/atrium-ocr-postprocess",
-  "runner_ref": "b67f3ca1b1f9669d4dd131ba71f125741fc4599a",
+  "runner_ref": "205782180be49a33f4c59f52d952b51d5c94914b",
   "docker_image": "",
-  "python_version": "3.11.4 (main, Jul 26 2023, 14:53:35) [GCC 11.3.0]",
-  "run_id": "261128-110011",
-  "run_uuid": "urn:uuid:1bedbdf2-643d-490e-9ebd-371782c82032",
+  "python_version": "3.11.18 (main, Oct 26 2026, 15:28:55) [GCC 13.3.0]",
+  "run_id": "261207-101445",
+  "run_uuid": "urn:uuid:584d08f1-5f36-4b62-aac7-a37fe8dde276",
   "run_agent": "",
   "action_status": "completed",
-  "start_time": "2026-11-28T11:00:11.329898+00:00",
-  "end_time": "2026-11-28T11:00:15.012843+00:00",
-  "duration_seconds": 3.683,
+  "start_time": "2026-12-07T10:14:45.918731+00:00",
+  "end_time": "2026-12-07T10:14:46.837339+00:00",
+  "duration_seconds": 0.919,
   "config": {
     "command": "build_record",
     "score": true
@@ -32,7 +32,7 @@
   "outputs": [
     {
       "name": "atrium/document-json",
-      "sha512": "346385b91d557ddbe15ca96f2a745384842b53b713f0cacfcd36b102ae6d42cada53773f71769a4d4531cfd7dda207a897ed3d9c70ae64a4962900a94b65d61a",
+      "sha512": "69bde3371624d2e7369474f6be4f43de6813f7589176f35b05406eef061aeb11baca300ee6f9f109fa2f72afdf68b64327a85c0397251237c5efb663a7a8c3ce",
       "media_type": "application/json",
       "stored": true,
       "record_fields": {

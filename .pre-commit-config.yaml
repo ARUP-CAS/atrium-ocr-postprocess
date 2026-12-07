@@ -9,11 +9,12 @@ repos:
     rev: v6.0.0          # PARAM: pre-commit autoupdate to pin latest
     hooks:
       # The generated samples stay byte for byte as the tools wrote them: their paradata
-      # name each record by its SHA-512, which a whitespace fix would break.
+      # name each file by its SHA-512, which a whitespace fix would break (page_split and
+      # the LayoutReader extraction write no final newline).
       - id: trailing-whitespace
-        exclude: ^data_samples/(RECORD|paradata)/
+        exclude: &generated_samples ^data_samples/((RECORD|paradata|PAGE_ALTO|PAGE_TXT_LR|DOC_LINE_CATEG|DOC_LINE_STATS)/|test_alto_stats\.csv$)
       - id: end-of-file-fixer
-        exclude: ^data_samples/(RECORD|paradata)/
+        exclude: *generated_samples
       - id: check-yaml
       - id: check-added-large-files
         args: ["--maxkb=6024"]   # keep model/data blobs out of git

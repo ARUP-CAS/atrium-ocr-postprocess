@@ -16,7 +16,7 @@
         "height": 841.89,
         "unit": "pt"
       },
-      "quality_score": 0.9495,
+      "quality_score": 0.9498,
       "quality_band": "Clear"
     },
     {
@@ -28,7 +28,7 @@
         "height": 841.89,
         "unit": "pt"
       },
-      "quality_score": 0.8989,
+      "quality_score": 0.9004,
       "quality_band": "Clear"
     },
     {
@@ -40,12 +40,12 @@
         "height": 841.89,
         "unit": "pt"
       },
-      "quality_score": 0.9484,
+      "quality_score": 0.9486,
       "quality_band": "Clear"
     }
   ],
   "content": {
-    "text": "Archeologický ústav – nálezová zpráva\nHradiště u Horní Mezi\nPrůběh výzkumu\nSonda II\nNalezena bronzová spona, viz katalog.\nPrvní řádek\nDruhý řádek\nDílčí závěr\nKotva rámečku.\nPoznámka v rámečku.\nKatalog nálezů je uložen v archivu.\nDruhá strana začíná zde.\nNálezy\tNálezy\nKeramika\t12 ks\nKonec první sekce.\nStrana 1\nText třetí strany pokračuje na čtvrté.\nZávěr."
+    "text": "Archeologický ústav – nálezová zpráva\n\nHradiště u Horní Mezi\n\nPrůběh výzkumu\n\nSonda II\n\nNalezena bronzová spona, viz katalog.\n\nPrvní řádek\nDruhý řádek\n\nDílčí závěr\n\nKotva rámečku.\n\nPoznámka v rámečku.\n\nKatalog nálezů je uložen v archivu.\n\nDruhá strana začíná zde.\n\nNálezy\tNálezy\nKeramika\t12 ks\n\nKonec první sekce.\n\nStrana 1\n\nText třetí strany pokračuje na čtvrté.\n\nZávěr."
   },
   "lines": [
     {
@@ -63,7 +63,7 @@
       ],
       "categ": "Clear",
       "quality_score": 0.9687,
-      "lang": "ces_Latn"
+      "lang": "cs"
     },
     {
       "page": "1",
@@ -79,8 +79,8 @@
         106.155
       ],
       "categ": "Clear",
-      "quality_score": 0.9453,
-      "lang": "ces_Latn"
+      "quality_score": 0.9444,
+      "lang": "cs"
     },
     {
       "page": "1",
@@ -97,7 +97,7 @@
       ],
       "categ": "Clear",
       "quality_score": 0.981,
-      "lang": "ces_Latn"
+      "lang": "cs"
     },
     {
       "page": "1",
@@ -114,7 +114,7 @@
       ],
       "categ": "Clear",
       "quality_score": 0.8848,
-      "lang": "ces_Latn"
+      "lang": "cs"
     },
     {
       "page": "1",
@@ -130,8 +130,8 @@
         146.549
       ],
       "categ": "Clear",
-      "quality_score": 0.9449,
-      "lang": "ces_Latn"
+      "quality_score": 0.9444,
+      "lang": "cs"
     },
     {
       "page": "1",
@@ -148,7 +148,7 @@
       ],
       "categ": "Clear",
       "quality_score": 0.9782,
-      "lang": "ces_Latn"
+      "lang": "cs"
     },
     {
       "page": "1",
@@ -164,8 +164,8 @@
         173.449
       ],
       "categ": "Clear",
-      "quality_score": 0.9793,
-      "lang": "ces_Latn"
+      "quality_score": 0.9795,
+      "lang": "cs"
     },
     {
       "page": "1",
@@ -182,7 +182,7 @@
       ],
       "categ": "Clear",
       "quality_score": 0.9784,
-      "lang": "ces_Latn"
+      "lang": "cs"
     },
     {
       "page": "1",
@@ -198,8 +198,8 @@
         200.349
       ],
       "categ": "Clear",
-      "quality_score": 0.8735,
-      "lang": "slk_Latn"
+      "quality_score": 0.8786,
+      "lang": "sk"
     },
     {
       "page": "1",
@@ -210,7 +210,7 @@
       "bbox_precision": "absent",
       "categ": "Clear",
       "quality_score": 0.942,
-      "lang": "slk_Latn"
+      "lang": "sk"
     },
     {
       "page": "1",
@@ -226,8 +226,8 @@
         769.899
       ],
       "categ": "Clear",
-      "quality_score": 0.9684,
-      "lang": "ces_Latn"
+      "quality_score": 0.9681,
+      "lang": "cs"
     },
     {
       "page": "2",
@@ -244,7 +244,7 @@
       ],
       "categ": "Clear",
       "quality_score": 0.9605,
-      "lang": "ces_Latn"
+      "lang": "cs"
     },
     {
       "page": "2",
@@ -260,8 +260,8 @@
         112.349
       ],
       "categ": "Clear",
-      "quality_score": 0.9102,
-      "lang": "slk_Latn"
+      "quality_score": 0.9114,
+      "lang": "sk"
     },
     {
       "page": "2",
@@ -277,8 +277,8 @@
         112.349
       ],
       "categ": "Clear",
-      "quality_score": 0.8747,
-      "lang": "ces_Latn"
+      "quality_score": 0.8809,
+      "lang": "cs"
     },
     {
       "page": "2",
@@ -294,8 +294,8 @@
         125.799
       ],
       "categ": "Clear",
-      "quality_score": 0.9491,
-      "lang": "ces_Latn"
+      "quality_score": 0.9493,
+      "lang": "cs"
     },
     {
       "page": "2",
@@ -312,7 +312,7 @@
       ],
       "categ": "Clear",
       "quality_score": 0.8,
-      "lang": "ces_Latn"
+      "lang": "cs"
     },
     {
       "page": "3",
@@ -328,8 +328,8 @@
         85.449
       ],
       "categ": "Clear",
-      "quality_score": 0.9604,
-      "lang": "ces_Latn"
+      "quality_score": 0.9606,
+      "lang": "cs"
     },
     {
       "page": "3",
@@ -345,8 +345,8 @@
         98.899
       ],
       "categ": "Clear",
-      "quality_score": 0.9364,
-      "lang": "ces_Latn"
+      "quality_score": 0.9365,
+      "lang": "cs"
     }
   ],
   "quality_summary": {
@@ -354,10 +354,10 @@
       "total": 3,
       "empty": 0,
       "scored": 3,
-      "mean": 0.9323,
-      "median": 0.9484,
-      "min": 0.8989,
-      "max": 0.9495
+      "mean": 0.9329,
+      "median": 0.9486,
+      "min": 0.9004,
+      "max": 0.9498
     },
     "lines": {
       "total": 18,

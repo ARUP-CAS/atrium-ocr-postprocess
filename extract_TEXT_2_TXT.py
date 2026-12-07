@@ -273,7 +273,7 @@ def main(argv: Optional[list] = None) -> int:
             rows = sorted(table_rows.get(doc_id, []), key=lambda r: (r["page_num"], r["line_num"]))
             try:
                 with open(table, "w", encoding="utf-8", newline="") as fh:
-                    writer = csv.DictWriter(fh, fieldnames=LINE_TABLE_COLUMNS)
+                    writer = csv.DictWriter(fh, fieldnames=LINE_TABLE_COLUMNS, lineterminator="\n")
                     writer.writeheader()
                     writer.writerows(rows)
             except OSError as exc:

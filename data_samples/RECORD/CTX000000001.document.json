@@ -19,7 +19,7 @@
         "height": 842.0,
         "unit": "pt"
       },
-      "quality_score": 0.8949,
+      "quality_score": 0.8951,
       "quality_band": "Clear"
     },
     {
@@ -39,7 +39,7 @@
     }
   ],
   "content": {
-    "text": "Zpráva o archeologickém výzkumu\nSonda S1 byla vyhloubena u severní hradby.\nV hloubce 40 cm se objevila kulturní vrstva.\nSonda\tNálezy\nS1\tkeramika\nNálezy jsou uloženy v depozitáři."
+    "text": "Zpráva o archeologickém výzkumu\n\nSonda S1 byla vyhloubena u severní hradby.\nV hloubce 40 cm se objevila kulturní vrstva.\n\nSonda\tNálezy\nS1\tkeramika\n\nNálezy jsou uloženy v depozitáři."
   },
   "lines": [
     {
@@ -58,7 +58,7 @@
       "unit": "block",
       "categ": "Clear",
       "quality_score": 0.9462,
-      "lang": "ces_Latn"
+      "lang": "cs"
     },
     {
       "page": "1",
@@ -74,8 +74,8 @@
         140.0
       ],
       "categ": "Clear",
-      "quality_score": 0.9307,
-      "lang": "ces_Latn"
+      "quality_score": 0.9314,
+      "lang": "cs"
     },
     {
       "page": "1",
@@ -91,8 +91,8 @@
         140.0
       ],
       "categ": "Clear",
-      "quality_score": 0.9654,
-      "lang": "ces_Latn"
+      "quality_score": 0.9658,
+      "lang": "cs"
     },
     {
       "page": "1",
@@ -109,7 +109,7 @@
       ],
       "categ": "Clear",
       "quality_score": 0.8834,
-      "lang": "slk_Latn"
+      "lang": "sk"
     },
     {
       "page": "1",
@@ -126,7 +126,7 @@
       ],
       "categ": "Clear",
       "quality_score": 0.8,
-      "lang": "ces_Latn"
+      "lang": "cs"
     },
     {
       "page": "2",
@@ -143,8 +143,8 @@
       ],
       "unit": "block",
       "categ": "Clear",
-      "quality_score": 0.9687,
-      "lang": "ces_Latn"
+      "quality_score": 0.9688,
+      "lang": "cs"
     }
   ],
   "quality_summary": {
@@ -152,10 +152,10 @@
       "total": 3,
       "empty": 1,
       "scored": 1,
-      "mean": 0.8949,
-      "median": 0.8949,
-      "min": 0.8949,
-      "max": 0.8949
+      "mean": 0.8951,
+      "median": 0.8951,
+      "min": 0.8951,
+      "max": 0.8951
     },
     "lines": {
       "total": 6,

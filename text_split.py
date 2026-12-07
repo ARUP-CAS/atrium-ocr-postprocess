@@ -276,7 +276,7 @@ def _append_note(row: Dict[str, object], note: str) -> None:
 
 def _write_csv(path: str, columns: List[str], rows: List[Dict[str, object]]) -> None:
     with open(path, "w", encoding="utf-8", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=columns, extrasaction="ignore")
+        writer = csv.DictWriter(fh, fieldnames=columns, extrasaction="ignore", lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 

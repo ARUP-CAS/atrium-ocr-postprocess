@@ -58,7 +58,7 @@ which it passes to the stages as `PARADATA_DIR`) following the naming convention
 `<YYMMDD-HHmmss>-<8 hex>_<program>.json`, and `run_pipeline.py`'s merged run summary as
 `<YYMMDD-HHmmss>-<8 hex>_ocr-postprocess_pipeline-run.json` (its own UTC `run_id` and the first 8 hex digits of its
 `run_uuid`); a run's logs belong beside its **outputs**, and `paradata/` itself is git-ignored.
-The samples, made with v2.0.0-beta and so named without the `-<8 hex>`, are in `data_samples/paradata/`
+The samples, named the same way, are in `data_samples/paradata/`
 ([data_samples/README.md](../../data_samples/README.md)):
 `record/` holds the logs of the records `build_record.py` made from the three docproc fixtures, beside the records in
 `data_samples/RECORD/`, and `batch/` the stage logs and the merged run summary of one batch pipeline run. The June

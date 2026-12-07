@@ -47,19 +47,22 @@ Inputs for the other two methods — same fictional world, new ids so nothing cl
   ingest_report.csv/pages_report.csv), PAGE_TXT_TEXT/ (classify-ready text) and DOC_LINES_TEXT/
   (per-document line tables), with the stats CSV `text_stats.csv` (`[EXTRACT].INPUT_CSV_TEXT`) — not committed.
 
-Records and paradata made with v2.0.0-beta (paradata 3.0, `tool_version` in each file):
+Records and paradata (paradata 3.0; each file names the version and the commit it was made with, `tool_version` and
+`runner_ref`):
 - RECORD/ — the records `build_record.py` builds from the docproc fixtures in `tests/fixtures/docproc/`, the AMČR
   pilot's route: CTX000000001 from the ATR's docproc (`scan.atr`), CTX000000002 from digital-convert's
-  (`rich.digital-convert`), CTX000000003 from a mixed document (`mixed.atr` with `mixed.digital-convert`).
-- paradata/record/ — one log per record: the docproc read and the record written, by distribution name and SHA-512.
-  The files are as the tool wrote them; the whitespace hooks leave them alone, so the SHA-512s still match.
-- paradata/batch/ — the stage logs and the merged run summary (`*_pipeline-run.json`) of one batch pipeline run over
-  ALTO/ (LayoutReader), written to a scratch folder so that the committed outputs below stay as they are.
+  (`rich.digital-convert`), CTX000000003 from a mixed document (`mixed.atr` with `mixed.digital-convert`). They are
+  the output of the three commands in [docs/usage.md](../docs/usage.md#build-the-record-from-docproc-build_recordpy),
+  with `--out-dir data_samples/RECORD --paradata-dir data_samples/paradata/record`.
+- paradata/record/ — one log per record (`<run_id>-<8 hex>_ocr-postprocess.json`): the docproc read and the record
+  written, by distribution name and SHA-512.
+- paradata/batch/ — the stage logs (`<run_id>-<8 hex>_ocr-postprocess.json`) and the merged run summary
+  (`<run_id>-<8 hex>_ocr-postprocess_pipeline-run.json`) of the batch pipeline run that wrote PAGE_ALTO/,
+  `test_alto_stats.csv`, PAGE_TXT_LR/, DOC_LINE_CATEG/ and DOC_LINE_STATS/ from ALTO/ (`run_pipeline.py --method
+  layoutreader`, on a GPU). Its page summary, `samples_page_stats.csv`, is named in the paradata but not committed.
 
-A run of v2.0.1-beta or later differs from them in two ways: `content.text` has a blank line between blocks and
-between pages, and a paradata file is named `<run_id>-<8 hex>_<program>.json` (the run summary
-`<run_id>-<8 hex>_ocr-postprocess_pipeline-run.json`). From v2.0.2-beta a line's `lang` is ISO 639-1 (`cs`, not
-`ces_Latn`) and is left out for a language without a two-letter code.
+The files are as the tools wrote them; the whitespace hooks leave the generated folders alone, so the SHA-512s still
+match.
 
 On the [`research` branch](https://github.com/ufal/atrium-ocr-postprocess/tree/research/data_samples) since 2.1.0-beta: PAGE_TXT_LLM/ (the GLM-4v method's page
 texts), DOC_LINE_CATEG_gpt/ and DOC_LINE_STATS_gpt/ (the distilgpt2 perplexity model's outputs) and the
