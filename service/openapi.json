@@ -205,6 +205,16 @@
               }
             }
           },
+          "409": {
+            "description": "The resource is not in a state that allows this request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "413": {
             "description": "The request content is over a limit (`reason: limit_exceeded`). Split the input or raise the limit.",
             "content": {
@@ -294,6 +304,16 @@
               }
             }
           },
+          "409": {
+            "description": "The resource is not in a state that allows this request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "413": {
             "description": "The request content is over a limit (`reason: limit_exceeded`). Split the input or raise the limit.",
             "content": {
@@ -355,6 +375,16 @@
           },
           "500": {
             "description": "Processing failed. Report it; do not retry blindly.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The resource is not in a state that allows this request.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1510,6 +1540,12 @@
             "contentMediaType": "application/json",
             "title": "Text Layer Docproc",
             "description": "A mixed document only (H6): digital-convert's docproc, whose `needsAtr` pages the ATR read. `docproc` is then the ATR's, the stored one; this one is not stored and is named in the paradata by its SHA-512 (D23)."
+          },
+          "paradata_job": {
+            "type": "string",
+            "contentMediaType": "application/json",
+            "title": "Paradata Job",
+            "description": "Optional: the document's job crate (`atrium_rocrate.job_crate`, RO-Crate 1.2 JSON), as the previous step returned it. The response returns it as `paradata_job` with this call's run added to this service's own block; every other block is left as it was. A re-run of the same step on the same inputs replaces the earlier run, keeps it, or is refused with 409 (`ATRIUM_PARADATA_JOB_ON_RERUN`: replace, keep, fail). A job crate that is not one is refused with 422 `invalid_paradata_job`."
           }
         },
         "type": "object",
@@ -1579,6 +1615,12 @@
             "title": "Include Record",
             "description": "Return a record even when none was sent: `document_json` then holds a new record with this upload's `source`, `pages` and `lines`, as the batch pipeline writes one into `[DOCUMENT] JSON_DIR` without a baseline. Ignored when a record is sent (it always comes back).",
             "default": false
+          },
+          "paradata_job": {
+            "type": "string",
+            "contentMediaType": "application/json",
+            "title": "Paradata Job",
+            "description": "Optional: the document's job crate (`atrium_rocrate.job_crate`, RO-Crate 1.2 JSON), as the previous step returned it. The response returns it as `paradata_job` with this call's run added to this service's own block; every other block is left as it was. A re-run of the same step on the same inputs replaces the earlier run, keeps it, or is refused with 409 (`ATRIUM_PARADATA_JOB_ON_RERUN`: replace, keep, fail). A job crate that is not one is refused with 422 `invalid_paradata_job`."
           }
         },
         "type": "object",
@@ -1606,6 +1648,12 @@
             ],
             "title": "Pages",
             "description": "Optional: score only these pages, by the record's own page keys, comma-separated (e.g. `i,ii,3`). Empty (the default): every page. A key the record does not have is refused (422)."
+          },
+          "paradata_job": {
+            "type": "string",
+            "contentMediaType": "application/json",
+            "title": "Paradata Job",
+            "description": "Optional: the document's job crate (`atrium_rocrate.job_crate`, RO-Crate 1.2 JSON), as the previous step returned it. The response returns it as `paradata_job` with this call's run added to this service's own block; every other block is left as it was. A re-run of the same step on the same inputs replaces the earlier run, keeps it, or is refused with 409 (`ATRIUM_PARADATA_JOB_ON_RERUN`: replace, keep, fail). A job crate that is not one is refused with 422 `invalid_paradata_job`."
           }
         },
         "type": "object",
@@ -1648,6 +1696,17 @@
               }
             ],
             "description": "The call's provenance (paradata 3.0): `object` the docproc (`atr/docproc-json`; for a mixed document also digital-convert's, `stored: false`) and the seed, `result` the record with the blocks and fields written, each by SHA-512."
+          },
+          "paradata_job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobCrate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when the request sent `paradata_job`: the document's job crate with this call's run added to ocr-postprocess's block; every other block is as it was sent. Pass it to the next step."
           }
         },
         "additionalProperties": true,
@@ -1998,6 +2057,31 @@
         "title": "HealthBody",
         "description": "`GET /health`: liveness, and with `?deep=true` a check of the backends."
       },
+      "JobCrate": {
+        "properties": {
+          "@context": {
+            "title": "@Context",
+            "description": "The JSON-LD context: RO-Crate 1.2, plus the terms ATRIUM adds."
+          },
+          "@graph": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "@Graph",
+            "description": "The flat graph: the metadata descriptor, the root (the document), and each run's entities."
+          }
+        },
+        "additionalProperties": true,
+        "type": "object",
+        "required": [
+          "@context",
+          "@graph"
+        ],
+        "title": "JobCrate",
+        "description": "The document's job crate (atrium-project#84 Q23): every step's run, one block per service.\n\nAn RO-Crate 1.2 / Process Run Crate 0.5 metadata file whose root is the document. Each run is a\n`CreateAction` built from its paradata record (`paradataRecord`), and only its own service adds to\nits block; the rest of the file is derived from the blocks. Returned as `paradata_job` when the\nrequest carried one, with this call's run added; pass it to the next step as it is.\n`atrium_rocrate.merge_job()` makes the paradata AMČR stores per distribution from it."
+      },
       "LimitMeta": {
         "properties": {
           "env": {
@@ -2303,6 +2387,17 @@
               }
             ],
             "description": "The call's provenance (paradata 3.0, atrium-project#84): its Process Run Crate `CreateAction`. `object` names the upload (`original`) and the record read, `result` the record written with the blocks and fields written, each by SHA-512. The record carries no run data."
+          },
+          "paradata_job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobCrate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when the request sent `paradata_job`: the document's job crate with this call's run added to ocr-postprocess's block; every other block is as it was sent. Pass it to the next step."
           }
         },
         "additionalProperties": true,
@@ -2383,6 +2478,17 @@
               }
             ],
             "description": "The call's provenance (paradata 3.0): its `CreateAction`, naming the record read and written by SHA-512."
+          },
+          "paradata_job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobCrate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when the request sent `paradata_job`: the document's job crate with this call's run added to ocr-postprocess's block; every other block is as it was sent. Pass it to the next step."
           }
         },
         "additionalProperties": true,
@@ -2715,6 +2821,13 @@
     "source_digest_mismatch": {
       "description": "The record sent with the request names the original by its `source.sha512`, and the uploaded file is not that file (HTTP 422): the record would describe one file under another file's identity. Send the original the seed was made for, or a seed made for this file; do not retry unchanged.",
       "statuses": [
+        422
+      ]
+    },
+    "invalid_paradata_job": {
+      "description": "The job crate sent as `paradata_job` cannot take this call's run (atrium-project#84 Q23). HTTP 422 when it is not a job crate: not UTF-8 JSON, not an RO-Crate, or a file that is not the rendering of its blocks (an entity was edited outside its service's block), or the request asked for an answer that cannot carry it (bare XML); `errors` lists what is wrong. HTTP 409 when the service's block already holds a run of the same step on the same inputs and the deployment's re-run policy (`ATRIUM_PARADATA_JOB_ON_RERUN`) is `fail`. Send the job crate as the last step returned it; do not retry unchanged.",
+      "statuses": [
+        409,
         422
       ]
     },

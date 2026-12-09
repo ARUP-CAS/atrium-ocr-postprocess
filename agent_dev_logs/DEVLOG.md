@@ -1,5 +1,5 @@
 # 📓 atrium-ocr-postprocess — agent_dev_logs/DEVLOG.md (timeline index)
-> _OCR/ALTO post-processing and line categorization; the successor of atrium-alto-postprocess since 2026-10-01 (#56 there; the open issues were transferred and renumbered). Open issues: #4 (fine-tuning the quality model, deferred past the pilot phase) and #10 (decision models on ambiguous lines, opened 2026-11-06; a sub-issue of atrium-project#83; parked during the pilot phase since 2026-11-11) and #14 (the ATR's docproc as the builder's input, opened 2026-11-16; waits for the open ATR's field list). This repository's part of doc-schema-v2 (atrium-project#84, opened 2026-11-12): `plans/doc-schema-v2.plan.md` — the record builder and scorer from 12 November. #9 (the scheduled-smoke failure of 11-04, scipy) closed 2026-11-04; #8 closed 2026-10-26, #2 2026-10-22, #5 2026-10-20, #1 2026-10-16, #3 2026-10-13 and #6 2026-10-07 (the pairs of #1, #2, #6 and #8 removed 2026-11-19; #3's stays, cited by `setup/config.txt` and a test; #5's, cited by `plans/4.plan.md`). **Starting set of the pilot phase: v1.15.3-beta** (`9ab887a`, 2026-11-04; immutable, with `images.json`; atrium-project#77); **v1.15.4-beta** (11-06, the Galaxy entry point) · **v2.0.0-beta** (2026-11-28, `6008e0c`: record 2.0, the docproc builder, atrium-project#84's decisions; immutable, with `images.json`). Then **v2.0.1-beta** (12-02) and **v2.0.2-beta** (12-04). `test` = `master` = `997230f`: the research split (#29), unreleased until 2.1.0-beta; `research` holds the experiments and takes the files `test` updated by name at each tag release. Hub workflows pinned to `0ba471d` (`v1`). Latest entry: 2026-12-06 (before 2.1.0-beta: the moved parts named with links; not pushed). The entries of 2026-10-15 to 10-25 sit before the September ones (not reordered). #3's parameter stages after 2026-10-09, up to `v1.11.0-beta`, are recorded in its digest and plan, not here. Entries before 2026-10-01 use atrium-alto-postprocess's issue numbers._
+> _OCR/ALTO post-processing and line categorization; the successor of atrium-alto-postprocess since 2026-10-01 (#56 there; the open issues were transferred and renumbered). Open issues: #4 (fine-tuning the quality model, deferred past the pilot phase) and #10 (decision models on ambiguous lines, opened 2026-11-06; a sub-issue of atrium-project#83; parked during the pilot phase since 2026-11-11) and #14 (the ATR's docproc as the builder's input, opened 2026-11-16; waits for the open ATR's field list). This repository's part of doc-schema-v2 (atrium-project#84, opened 2026-11-12): `plans/doc-schema-v2.plan.md` — the record builder and scorer from 12 November. #9 (the scheduled-smoke failure of 11-04, scipy) closed 2026-11-04; #8 closed 2026-10-26, #2 2026-10-22, #5 2026-10-20, #1 2026-10-16, #3 2026-10-13 and #6 2026-10-07 (the pairs of #1, #2, #6 and #8 removed 2026-11-19; #3's stays, cited by `setup/config.txt` and a test; #5's, cited by `plans/4.plan.md`). **Starting set of the pilot phase: v1.15.3-beta** (`9ab887a`, 2026-11-04; immutable, with `images.json`; atrium-project#77); **v1.15.4-beta** (11-06, the Galaxy entry point) · **v2.0.0-beta** (2026-11-28, `6008e0c`: record 2.0, the docproc builder, atrium-project#84's decisions; immutable, with `images.json`). Then **v2.0.1-beta** (12-02) and **v2.0.2-beta** (12-04). `test` = `master` = `997230f`: the research split (#29), unreleased until 2.1.0-beta; `research` holds the experiments and takes the files `test` updated by name at each tag release. Hub workflows pinned to `0ba471d` (`v1`). Latest entry: 2026-12-09 (atrium-project#84 Q23: the job crate through the three operations; not pushed). The entries of 2026-10-15 to 10-25 sit before the September ones (not reordered). #3's parameter stages after 2026-10-09, up to `v1.11.0-beta`, are recorded in its digest and plan, not here. Entries before 2026-10-01 use atrium-alto-postprocess's issue numbers._
 > _Per-issue detail: `digests/{id}.digest.md` · `plans/{id}.plan.md` · `issues/` exports (source of truth). Cross-repo/hub history lives in `ufal/atrium-project/agent_dev_logs/DEVLOG.md` (deduplicated out of this file)._
 
 ## 2026-03-13
@@ -2546,3 +2546,40 @@ Documentation only; no code, test or configuration change.
 * **The sync at each tag:** the pull request carries this repository's script, rehearsed with this branch standing in
   for `v2.1.0-beta`.
 * **Not pushed.**
+
+## 2026-12-07 — #14: waiting for the open ATR's list
+
+* **Decided (the user, 12-07):** tasks 1–2 of #14 wait for the open ATR's list of what it will not emit
+  (aiscr-docs-pipeline#17); David Novák is not asked to chase it.
+* **Logs:** a Status line in plan 14.
+* **Not pushed.**
+
+## 2026-12-09 — atrium-project#84 Q23: the job crate through the three operations
+
+* **Asked (the user, 12-08/09):** every service operation that returns paradata takes and returns the hub's job
+  crate (one block per service, merged into `paradata/<distribution>`).
+* **Found (#33's checks):** the re-vendored modules read `ATRIUM_PARADATA_JOB` and `ATRIUM_PARADATA_JOB_ON_RERUN`,
+  and `service/openapi.json` lacked the new reason code. So the env contract, the API contract and the docker smoke
+  failed.
+* **Done (not pushed):**
+  * `/process`, `/build_record` and `/score_record` take `paradata_job` (a form part, read and checked before any
+    model runs). Each returns it with the call's run in ocr-postprocess's block, every other block as sent.
+    * A part that is not a job crate gets 422 `invalid_paradata_job`.
+    * A re-run under `ATRIUM_PARADATA_JOB_ON_RERUN=fail` gets 409; the three operations declare it.
+    * `service/openapi.json` is re-exported.
+  * `.env.example` documents the two variables. A call never reads `ATRIUM_PARADATA_JOB` (hub fix: a run that
+    writes no paradata file joins only a job crate it is given).
+  * Docs:
+    * `service/README.md`: the field, a "The job crate" section, the two errors and the setting;
+    * `docs/reference/paradata.md`: the job crate, including that it holds one document;
+    * the CONTRIBUTING `v2.1.0-beta` row.
+* **Tests:** `tests/test_paradata_job.py`, 9 cases:
+  * each operation's answer and the unchanged answer without the part;
+  * the re-run policy (`replace`, then `fail` with 409);
+  * a part that is not a job crate, refused before the classifier runs;
+  * a service started with the variable, which writes no job crate.
+  * The fast lane gives 1898 passed, 3 skipped.
+* **Found, fixed in the hub:** a re-run was keyed on the config's script or keys, so `build_record.py` (`command`)
+  and `/build_record` (`endpoint`) on the same inputs were two steps. A job crate holding both failed the merge
+  (a version written twice). The hub's follow-up keys a re-run on the record type and the inputs alone.
+* **Not pushed;** the pins move after the hub merges.

@@ -146,6 +146,8 @@ research and batch path, outside AMČR's route.
   order, a blank line before each text block, a hyphenated line joined to the next. It runs no LayoutReader, so no
   CC BY-NC-SA 4.0 component is logged. Any other value is a `422`. Either way a blank line of the page text is an
   `Empty` line and counts in `line`, as in the batch output.
+* `paradata_job` (optional): the document's job crate; see [The job crate](#the-job-crate). `/build_record` and
+  `/score_record` take it too.
 
 Every response carries `limits_applied`: the limits that shaped the result without refusing it (see
 [Limits](#limits)), `[]` when none did. It also carries `paradata`, the call's provenance
@@ -360,6 +362,8 @@ the readers take as `accepted`.
 |------|--------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------|
 | 413  | `limit_exceeded`         | over `MAX_UPLOAD_MB` or a `[TEXT_INGEST]` size or count limit (`too_large`, `zip_limits_exceeded`)                                                                                                                                          | split the document, or raise the setting `limit.env` names                                              |
 | 415  | `unsupported_media_type` | a kind of file this service does not read (`binary_content`, `image_needs_ocr`, `legacy_office_unsupported`, `archive_unsupported`)                                                                                                         | send a kind in `accepted`; an image needs OCR first; convert DOC or XLS to DOCX or XLSX                 |
+| 409  | `invalid_paradata_job`   | the `paradata_job` already holds a run of this step on the same inputs, and `ATRIUM_PARADATA_JOB_ON_RERUN` is `fail`                                                                                                                        | send the job crate as the last step returned it, or change the policy                                   |
+| 422  | `invalid_paradata_job`   | the `paradata_job` part is not a job crate (not JSON, not an RO-Crate, or edited outside its blocks)                                                                                                                                        | send the job crate as the last step returned it                                                         |
 | 422  | `invalid_record`         | the `document_json` / `document_record` part cannot be opened (not UTF-8 JSON, not an object, a newer `schema_version` major), or its `pages` or `lines` is not a list of objects; on `/build_record` also a seed the record schema refuses | send the record the previous stage returned, or none; update this service if the record is newer        |
 | 422  | `limit_exceeded`         | the PDF reader's time limit (`timeout`); a content limit that trims, skips or stops a result, on `/process`, `/build_record` and `/score_record` (D13)                                                                                      | split the PDF or raise `ATRIUM_TEXT_INGEST_READER_TIMEOUT_S`; a retry of the same file will not help    |
 | 422  | `null`                   | a supported file that cannot be read (`corrupt`, `encrypted`, `malformed`, `no_text`, …), a JSON upload that does not parse, an ALTO upload that is not ALTO (`malformed`), or request validation (an unknown `task_type`, …)               | repair or decrypt the file `cause` names; send ALTO with `task_type=alto`; fix the field `errors` names |
@@ -443,17 +447,18 @@ pipeline fails it. One case passes: undecodable bytes replaced by U+FFFD answer 
 
 ## Configuration (environment)
 
-| Variable              | Default   | Meaning                                                                 |
-|-----------------------|-----------|-------------------------------------------------------------------------|
-| `PORT`                | `8000`    | port the service **binds**, and the one `service/healthcheck.py` probes |
-| `HOST`                | `0.0.0.0` | bind address; see the warning below                                     |
-| `GRACEFUL_SHUTDOWN_S` | `20`      | seconds uvicorn waits for in-flight requests before closing them        |
-| `RELOAD`              | `false`   | filesystem auto-reload — development only, never in a deployment        |
-| `LOG_LEVEL`           | `INFO`    | root logger level for the `python service/text_api.py` start path       |
-| `ALLOWED_ORIGINS`     | `*`       | CSV of CORS origins — no shared default across the six services         |
-| `MAX_UPLOAD_MB`       | `25`      | canonical upload limit — no shared default across the six services      |
-| `MODEL_DIR`           | see below | directory models are loaded from                                        |
-| `GPT2_MODEL_NAME`     | see below | quality-estimation model id                                             |
+| Variable                       | Default   | Meaning                                                                                              |
+|--------------------------------|-----------|------------------------------------------------------------------------------------------------------|
+| `PORT`                         | `8000`    | port the service **binds**, and the one `service/healthcheck.py` probes                              |
+| `HOST`                         | `0.0.0.0` | bind address; see the warning below                                                                  |
+| `GRACEFUL_SHUTDOWN_S`          | `20`      | seconds uvicorn waits for in-flight requests before closing them                                     |
+| `RELOAD`                       | `false`   | filesystem auto-reload — development only, never in a deployment                                     |
+| `LOG_LEVEL`                    | `INFO`    | root logger level for the `python service/text_api.py` start path                                    |
+| `ALLOWED_ORIGINS`              | `*`       | CSV of CORS origins — no shared default across the six services                                      |
+| `MAX_UPLOAD_MB`                | `25`      | canonical upload limit — no shared default across the six services                                   |
+| `MODEL_DIR`                    | see below | directory models are loaded from                                                                     |
+| `GPT2_MODEL_NAME`              | see below | quality-estimation model id                                                                          |
+| `ATRIUM_PARADATA_JOB_ON_RERUN` | `replace` | a re-run of a step on the same inputs in a `paradata_job`: `keep` the earlier run, `fail` with `409` |
 
 This table is the deployment-facing subset. The complete ledger — every variable this
 image reads, including `MODEL_DIR`/`GPT2_MODEL_NAME`/`LAYOUT_MODEL_PATH`/`LANGID_CONFIG`
@@ -496,6 +501,20 @@ call wrote. The classified lines are the answer, not a stored output, so they ar
 `ATRIUM_RUN_AGENT` when set. The record itself carries no run data, and the service writes no paradata file. The
 hub's [RO-Crate guide](https://github.com/ufal/atrium-project/blob/main/docs/rocrate_export.md#5-one-run-the-createaction)
 describes it.
+
+### The job crate
+
+Each of the three operations also takes the document's **job crate** (atrium-project#84 Q23) as the form part
+`paradata_job`, an RO-Crate with one block per service. It is read and checked before any model runs, and the
+response returns it as `paradata_job`, with the call's `paradata` added to ocr-postprocess's block and every other
+block as sent (`atrium_service.job_with_action`). Pass it to the next step; the hub merges it into each stored
+distribution's paradata. Without the part the answer is unchanged.
+
+* A part that is not a job crate is a `422` `invalid_paradata_job`.
+* A re-run of the same step on the same inputs follows `ATRIUM_PARADATA_JOB_ON_RERUN`: `replace` (the default) keeps
+  the later run, `keep` the earlier one, and `fail` answers `409` `invalid_paradata_job`.
+* A call writes no paradata file, so it never reads `ATRIUM_PARADATA_JOB`. On the command line, `build_record.py`
+  and `score_record.py` add their run to the job crate that variable names.
 
 ## Shutdown behaviour
 

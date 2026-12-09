@@ -65,6 +65,20 @@ The samples, named the same way, are in `data_samples/paradata/`
 2026 sample logs predate paradata 3.0 and carried the licence fields it dropped (git history up to `v1.15.4-beta`
 keeps them).
 
+**The job crate** (atrium-project#84 Q23). A document's runs, every tool's, are collected in one file, its job
+crate: an RO-Crate with one block per service, which the hub merges into each stored distribution's paradata
+([RO-Crate guide §5.4](https://github.com/ufal/atrium-project/blob/main/docs/rocrate_export.md)).
+
+* **Command line:** with `ATRIUM_PARADATA_JOB` naming the file, a run that writes its paradata file
+  (`build_record.py`, `score_record.py`, a stage) also adds its record to ocr-postprocess's block. `run_pipeline.py`'s
+  merged run summary then takes its stages' place. A job crate holds one document, so set the variable for a run
+  over one document; the merge refuses a run that read several.
+* **Service:** `/process`, `/build_record` and `/score_record` take it as `paradata_job` and return it with the
+  call's run added ([service/README.md](../../service/README.md#the-job-crate)). A call never reads the variable.
+* **Re-runs:** a run of the same step on the same inputs follows `ATRIUM_PARADATA_JOB_ON_RERUN`: `replace` (the
+  default) keeps the later run, `keep` the earlier one, and `fail` refuses it (the command fails; the service
+  answers `409`).
+
 ## The components a run lists
 
 Each run lists the components it used, each with its own licence or terms, as facts; no licence of an output is
